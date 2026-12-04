@@ -10,7 +10,7 @@
 # the docker CLI binary from docker:29.9.3-cli, on plain alpine:3.24. The updater only talks to
 # the engine's API socket, so the CLI image's Compose and Buildx plugins, its source-control
 # client and its SSH client stay out of this image (less to patch, less to attack).
-FROM docker:29.9.3-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d AS cli
+FROM docker:29.10.1-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS cli
 
 FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
 
