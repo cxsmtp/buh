@@ -12,7 +12,7 @@
 # client and its SSH client stay out of this image (less to patch, less to attack).
 FROM docker:29.9.3-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d AS cli
 
-FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
 COPY deploy/updater/updater.sh /updater/updater.sh
