@@ -33,7 +33,7 @@ STATUS=$NAME-updater-status
 STATE=$NAME-updater-state
 CODE=$NAME-updater-code
 UPDATER=$NAME-updater
-UPDATER_IMAGE=docker:29.9.3-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d
+UPDATER_IMAGE=docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
 # The engine's API socket on this machine, mounted into the updater as /var/run/docker.sock.
 ENGINE_SOCKET=${ENGINE_SOCKET:-/var/run/docker.sock}
 LATEST=buh:ci-latest

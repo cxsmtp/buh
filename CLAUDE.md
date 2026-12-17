@@ -28,6 +28,10 @@ Read AGENTS.md first: this is Next.js 16, check `node_modules/next/dist/docs/` b
   scripts/restore-backup.mjs, with a test that restores it.
 - **Secrets never reach the browser or the logs.** Use `logEvent` (redacts keys, masks phones and emails).
   Outbound URLs that a person can choose go through `assertPublicHttpsUrl` and `safeFetch`.
+- **Checkmarx One, by API, to zero.** Every release is scanned on the owner's Checkmarx One (project `cxsmtp/buh`)
+  through its REST API with the owner's API key, never through the CxMCP connector. The key lives outside the
+  repository and is never committed, printed or logged. Fix what is real; mark a finding not exploitable only with
+  the true reason written on it; report what is left (repository settings only the owner can change).
 - **Look at every page change in a browser at phone (375 px) and desktop width**: no horizontal scroll, keyboard
   works.
 - **Publish status every release:** a row in docs/status.md, honest when something could not run.

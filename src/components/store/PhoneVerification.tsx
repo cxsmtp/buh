@@ -3,7 +3,7 @@
 import { helloShop, useShop } from '@/lib/client/shop';
 import React, { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, Globe2, Loader2, Mail, MessageSquareText, Pencil, RotateCcw, ShieldCheck, Smartphone } from 'lucide-react';
-import type { ConfirmationResult } from 'firebase/auth';
+import type { ConfirmationResult } from '@firebase/auth';
 import { postJson } from '@/lib/apiClient';
 import { confirmFirebaseCode, firebaseErrorMessage, preloadFirebasePhone, sendFirebaseCode } from '@/lib/firebasePhoneClient';
 import type { PhoneVerificationConfig } from '@/types';

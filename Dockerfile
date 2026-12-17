@@ -1,10 +1,10 @@
 # Base image with Node.js LTS on Alpine for minimal footprint
-# node:26.13.1-alpine3.24 (Node 26 LTS "Lithium"), pinned by digest;
+# node:26.15.0-alpine3.25 (Node 26 LTS "Lithium"), pinned by digest;
 # Dependabot proposes the newer digest (security fixes) as a pull request.
 # Node 26 since BUH-02.41.00: 26.13.1 with Next 16.4.6 keeps a kept-alive connection open after a
 # request refused before its body is read (26.13.0 with Next 16.4.3 reset it). deploy/ci/single-container-test.sh
 # checks this on the real image, so a release that brings the reset back stays red.
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS base
+FROM node:26.15.0-alpine3.25@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS base
 
 # Step 1: Install dependencies
 FROM base AS deps
