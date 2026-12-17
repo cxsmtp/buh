@@ -1,6 +1,6 @@
 'use client';
 
-import type { Auth, ConfirmationResult, RecaptchaVerifier } from 'firebase/auth';
+import type { Auth, ConfirmationResult, RecaptchaVerifier } from '@firebase/auth';
 import type { FirebaseWebConfig } from '@/types';
 
 /**
@@ -20,7 +20,7 @@ function authFor(config: FirebaseWebConfig): Promise<Auth> {
   const key = `${config.projectId}|${config.appId}|${config.apiKey}|${config.authDomain}`;
   if (cached?.key === key) return cached.auth;
   const auth = (async () => {
-    const [{ initializeApp, getApps }, { initializeAuth, inMemoryPersistence }] = await Promise.all([import('firebase/app'), import('firebase/auth')]);
+    const [{ initializeApp, getApps }, { initializeAuth, inMemoryPersistence }] = await Promise.all([import('@firebase/app'), import('@firebase/auth')]);
     const name = `buh-phone-${config.projectId}`;
     const app = getApps().find((a) => a.name === name) ?? initializeApp(config, name);
     const instance = initializeAuth(app, { persistence: inMemoryPersistence });
@@ -45,7 +45,7 @@ export function preloadFirebasePhone(config: FirebaseWebConfig): void {
  */
 export async function sendFirebaseCode(config: FirebaseWebConfig, e164: string, host: HTMLElement): Promise<ConfirmationResult> {
   const auth = await authFor(config);
-  const { RecaptchaVerifier, signInWithPhoneNumber } = await import('firebase/auth');
+  const { RecaptchaVerifier, signInWithPhoneNumber } = await import('@firebase/auth');
   const slot = document.createElement('div');
   host.appendChild(slot);
   let verifier: RecaptchaVerifier | null = null;
@@ -74,7 +74,7 @@ export async function confirmFirebaseCode(config: FirebaseWebConfig, confirmatio
 
 export async function signOutFirebase(config: FirebaseWebConfig): Promise<void> {
   try {
-    const [auth, { signOut }] = await Promise.all([authFor(config), import('firebase/auth')]);
+    const [auth, { signOut }] = await Promise.all([authFor(config), import('@firebase/auth')]);
     await signOut(auth);
   } catch {
     // nothing to sign out of

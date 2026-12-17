@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Order, PaymentMethod } from '@/types';
@@ -579,7 +580,7 @@ export async function writeAccountantZip(from: string, to: string, shop = 'Beaut
   }
   const verification = verifyAllAuditLogs();
   const name = `accounts_${from}_to_${to}.zip`;
-  const file = path.join(dir, `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.zip`);
+  const file = path.join(dir, `${process.pid}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.zip`);
   const zip = await ZipWriter.create(file);
   let bills = 0;
   let expenses = 0;

@@ -58,7 +58,9 @@ const METHODS: Array<[ExpenseView['method'], string]> = [
 const methodLabel = (m: string) => METHODS.find(([id]) => id === m)?.[1] ?? m;
 const MAX_BILL_BYTES = 10 * 1024 * 1024;
 
-const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
+// A key no one can guess, also on a browser without randomUUID (an older phone, a page not on https).
+const newKey = () =>
+  (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join('')}`).replace(/[^A-Za-z0-9_-]/g, '');
 
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

@@ -7,12 +7,12 @@
 # Built from the repository root: docker build -f deploy/updater/Dockerfile .
 # Published by .github/workflows/container.yml next to the shop image (main only).
 # Bases pinned by digest (a moved tag cannot change what is built; Dependabot proposes updates):
-# the docker CLI binary from docker:29.9.3-cli, on plain alpine:3.24. The updater only talks to
+# the docker CLI binary from docker:29.10.2-cli, on plain alpine:3.25. The updater only talks to
 # the engine's API socket, so the CLI image's Compose and Buildx plugins, its source-control
 # client and its SSH client stay out of this image (less to patch, less to attack).
-FROM docker:29.9.3-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d AS cli
+FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS cli
 
-FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
 COPY deploy/updater/updater.sh /updater/updater.sh
