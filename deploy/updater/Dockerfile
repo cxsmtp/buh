@@ -17,9 +17,9 @@ FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
 COPY deploy/updater/updater.sh /updater/updater.sh
 COPY deploy/updater/bin/ /updater/bin/
-# zlib upgraded past the base image's 1.3.2-r1 (CVE-2026-4738, flagged by the security scan);
+# Every Alpine package upgraded to the release's fixed build (the security scan flags the base image's);
 # apk's own log is removed so a rebuild comes out the same.
-RUN apk upgrade --no-cache zlib && rm -f /var/log/apk.log \
+RUN apk upgrade --no-cache && rm -f /var/log/apk.log \
  && chmod 0555 /updater/updater.sh /updater/bin/* && chmod 0555 /updater /updater/bin
 
 # Single-container mode; the compose (blue/green) set-up mounts the script into the plain

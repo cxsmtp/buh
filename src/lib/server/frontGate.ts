@@ -226,6 +226,8 @@ function finalHeaders(res: http.ServerResponse, set: Record<string, string>, coo
   }) as typeof res.writeHead;
 }
 
+/** Replies the gate writes itself never pass through Next.js, so they carry the same transport and framing headers here. */
+const GATE_HEADERS = { 'strict-transport-security': 'max-age=31536000; includeSubDomains', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY' };
 const HUB_HEADERS = { 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', 'cache-control': 'no-store' };
 /** Views of one order's private page: a customer opens it a few times; a guesser is stopped. */
 export const PAY_VIEW_LIMITS = { perAddress: 60, perOrder: 60, windowMs: 15 * 60 * 1000 };
@@ -270,7 +272,7 @@ export function installFrontGate(): void {
     if (ip) {
       const verdict = verdictFor(ip);
       if (verdict.action === 'block') {
-        res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': String(verdict.retryAfterSec), 'Cache-Control': 'no-store' });
+        res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': String(verdict.retryAfterSec), 'Cache-Control': 'no-store', ...GATE_HEADERS });
         res.end('Too many requests. Please try again later.\n');
         return true;
       }
@@ -306,7 +308,7 @@ export function installFrontGate(): void {
         const { perAddress, perOrder, windowMs } = PAY_VIEW_LIMITS;
         const refused = takeAll([...(ip ? [{ key: `pay-view:${ip}`, max: perAddress, windowMs }] : []), { key: `pay-view:order:${decision.orderId}`, max: perOrder, windowMs }]);
         if (refused) {
-          res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': String(refused.result.retryAfterSec), ...HUB_HEADERS });
+          res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': String(refused.result.retryAfterSec), ...HUB_HEADERS, ...GATE_HEADERS });
           res.end('Too many requests. Please try again in a few minutes.\n');
           return true;
         }
@@ -317,7 +319,7 @@ export function installFrontGate(): void {
         const { perAddress, perOrder, windowMs } = PAY_VIEW_LIMITS;
         const refused = takeAll([...(ip ? [{ key: `deal-view:${ip}`, max: perAddress, windowMs }] : []), { key: `deal-view:${decision.dealId}`, max: perOrder, windowMs }]);
         if (refused) {
-          res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': String(refused.result.retryAfterSec), ...HUB_HEADERS });
+          res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': String(refused.result.retryAfterSec), ...HUB_HEADERS, ...GATE_HEADERS });
           res.end('Too many requests. Please try again in a few minutes.\n');
           return true;
         }
@@ -336,7 +338,7 @@ export function installFrontGate(): void {
         .catch(() => null)
         .then((segment) => {
           if (!segment) return slow ? setTimeout(go, SLOW_MS).unref() : go();
-          res.writeHead(303, { Location: `/${segment}`, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
+          res.writeHead(303, { Location: `/${segment}`, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', ...GATE_HEADERS });
           res.end();
         });
       return true;

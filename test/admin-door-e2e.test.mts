@@ -467,7 +467,7 @@ test('scanner slow-down (TRUST_PROXY=1): many 404s from one address are slowed, 
       const t = Date.now();
       const res = await rawFetch(`${shop.base}${url}`, from(ip));
       await res.arrayBuffer();
-      return { status: res.status, ms: Date.now() - t, retry: res.headers.get('retry-after') };
+      return { status: res.status, ms: Date.now() - t, retry: res.headers.get('retry-after'), headers: res.headers };
     };
     const scanner = '198.51.100.66';
     for (let i = 0; i < 10; i++) assert.equal((await time(`/wp-admin/${i}.php`, scanner)).status, 404);
@@ -477,6 +477,10 @@ test('scanner slow-down (TRUST_PROXY=1): many 404s from one address are slowed, 
     for (let i = 11; i < 30; i++) await time(`/admin${i}`, scanner);
     const shut = await time('/', scanner);
     assert.equal(shut.status, 429);
+    // The gate writes this reply itself (it never reaches Next.js): it still carries the transport and framing headers (security scan, BUH-02.50.00).
+    assert.equal(shut.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
+    assert.equal(shut.headers.get('x-frame-options'), 'DENY');
+    assert.equal(shut.headers.get('x-content-type-options'), 'nosniff');
     assert.ok(Number(shut.retry) > 500, `Retry-After ${shut.retry}`);
     // Someone else, at the same moment: as fast as ever.
     const other = await time('/', '198.51.100.67');

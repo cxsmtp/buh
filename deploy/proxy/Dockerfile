@@ -21,9 +21,10 @@ FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20f
 # curl (and the libraries only it uses) is not needed by Caddy: removed, so there is less to patch.
 # apk logs the time it ran in /var/log/apk.log: removed too, so the image stays the same.
 # Since 2.11.8 caddy's image no longer marks the binary with that capability, so it is set here
-# (setcap is added for this one step and removed again). zlib is upgraded past the base image's
-# 1.3.2-r1 (CVE-2026-4738, flagged by the security scan) to the release's fixed build.
-RUN apk upgrade --no-cache zlib \
+# (setcap is added for this one step and removed again). Every Alpine package is upgraded to the
+# release's fixed build (openssl, busybox and zlib were flagged in the base image by the security
+# scan), so the image changes, and the proxy restarts once, only when Alpine ships a fix.
+RUN apk upgrade --no-cache \
  && apk add --no-cache libcap-setcap~2 \
  && setcap cap_net_bind_service=+ep /usr/bin/caddy \
  && apk del --no-cache --no-network libcap-setcap curl \
