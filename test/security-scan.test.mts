@@ -55,9 +55,9 @@ test('containers: patched bases, pinned by digest; no end-of-life Node, old Cadd
   assert.match(read('deploy/proxy/Dockerfile'), /^FROM caddy:2\.11\.9-alpine@sha256:/m);
   const compose = read('docker-compose.yml');
   assert.match(compose, /image: caddy:2\.11\.9-alpine@sha256:/);
-  assert.match(compose, /image: docker:29\.9\.3-cli@sha256:/);
+  assert.match(compose, /image: docker:29\.10\.2-cli@sha256:/);
   for (const f of [...files, 'docker-compose.yml', 'deploy/ci/single-container-test.sh', '.github/workflows/zero-downtime.yml']) {
-    assert.doesNotMatch(read(f), /node:20|node:24\.|node:26\.13\.0|caddy:2\.8\.|caddy:2\.11\.7|caddy:2\.11\.8|docker:28\.|docker:29\.9\.1|docker:29\.9\.2|alpine:3\.24\.2|d8542f48d34a9cf4/, f);
+    assert.doesNotMatch(read(f), /node:20|node:24\.|node:26\.13\.0|caddy:2\.8\.|caddy:2\.11\.7|caddy:2\.11\.8|docker:28\.|docker:29\.9\.1|docker:29\.9\.|node:26\.13\.|alpine:3\.24\.|d8542f48d34a9cf4/, f);
   }
 });
 
@@ -69,7 +69,7 @@ test('containers: what the images do not need is not in them', () => {
   // The updater: only the docker CLI binary, on plain Alpine (no Compose or Buildx plugin).
   const updater = read('deploy/updater/Dockerfile');
   const final = fromLines('deploy/updater/Dockerfile').at(-1)!;
-  assert.match(final, /^FROM alpine:3\.24\.3@sha256:/);
+  assert.match(final, /^FROM alpine:3\.25\.1@sha256:/);
   assert.match(updater, /^COPY --from=cli \/usr\/local\/bin\/docker \/usr\/local\/bin\/docker$/m);
   assert.doesNotMatch(updater, /cli-plugins/);
   assert.match(read('deploy/proxy/Dockerfile'), /apk del --no-cache --no-network libcap-setcap curl/);
@@ -112,3 +112,29 @@ test('SCA (Checkmarx, BUH-02.29.00): nodemailer 10.3.1+ (address parser), qs 6.1
   const estree = lock.packages['node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch']?.version ?? lock.packages['node_modules/minimatch']?.version ?? '';
   assert.ok(versions('minimatch').every((v) => !v.startsWith('10.') || atLeast(v, [11])), `minimatch ${versions('minimatch').join(', ')} (${estree})`);
 });
+
+test('SCA (Checkmarx One, BUH-02.50.00): only the parts of Firebase the shop uses; the flagged tools at their fixed versions; the proxy and updater take every Alpine fix', () => {
+  const pkg = JSON.parse(read('package.json')) as { dependencies: Record<string, string> };
+  const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { version?: string }> };
+  // The whole `firebase` package brought the realtime database and Firestore (websocket-driver, protobufjs, grpc): never used.
+  assert.equal(pkg.dependencies.firebase, undefined);
+  assert.ok(pkg.dependencies['@firebase/app'] && pkg.dependencies['@firebase/auth']);
+  const has = (name: string) => Object.keys(lock.packages).some((k) => new RegExp(`(^|/)node_modules/${name}$`).test(k));
+  for (const gone of ['firebase', 'websocket-driver', 'websocket-extensions', 'faye-websocket', 'protobufjs', '@grpc/grpc-js']) assert.equal(has(gone), false, gone);
+  const versions = (name: string) => Object.entries(lock.packages).filter(([k]) => new RegExp(`(^|/)node_modules/${name}$`).test(k)).map(([, v]) => v.version ?? '');
+  const atLeast = (v: string, min: number[]) => {
+    const p = v.split('.').map(Number);
+    for (let i = 0; i < min.length; i++) if (p[i] !== min[i]) return p[i] > min[i];
+    return true;
+  };
+  for (const v of versions('cross-spawn')) assert.ok(atLeast(v, [7, 1, 1]), `cross-spawn ${v}`);
+  for (const v of versions('tar-fs')) assert.ok(atLeast(v, [2, 1, 6]), `tar-fs ${v}`);
+  for (const v of versions('semver')) assert.ok(atLeast(v, [7, 8, 6]), `semver ${v}`);
+  for (const v of versions('minimatch')) assert.ok(!v.startsWith('11.') || atLeast(v, [11, 0, 9]), `minimatch ${v}`);
+  for (const f of ['deploy/proxy/Dockerfile', 'deploy/updater/Dockerfile']) assert.match(read(f), /^RUN apk upgrade --no-cache( \\| &&)/m, f);
+});
+
+test('no guessable names: the accounts export and the bill key use the cryptographic generator', () => {
+  for (const f of ['src/lib/server/reports.ts', 'src/components/admin/money/ExpensesPanel.tsx']) assert.doesNotMatch(read(f), /Math\.random/, f);
+});
+
