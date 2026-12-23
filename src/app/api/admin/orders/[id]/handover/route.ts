@@ -1,4 +1,6 @@
+import { after } from 'next/server';
 import { requireAdmin } from '@/lib/server/guard';
+import { invoiceOnDelivery } from '@/lib/server/invoices';
 import { handleRouteError, HttpError, json, readJsonBody } from '@/lib/server/http';
 import { handOverInPerson } from '@/lib/server/jeeblyOps';
 
@@ -16,6 +18,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!/^BUH-[A-Z0-9-]{4,40}$/.test(id)) throw new HttpError(404, 'Order not found.');
     const body = await readJsonBody(req, 1024);
     const { order: saved, changed } = await handOverInPerson(id, body, session.email);
+    // Delivered by hand: its invoice is made and emailed to the customer by the shop (once).
+    if (changed) after(() => invoiceOnDelivery(id));
     return json({ order: saved, changed });
   } catch (err) {
     return handleRouteError(err, 'admin/orders/handover');

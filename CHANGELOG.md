@@ -1,5 +1,20 @@
 # Changelog
 
+## BUH-02.52.00 — 2026-12-23 22:44 UTC · [#94](https://github.com/cxsmtp/buh/pull/94)
+
+- **Parcels are followed by the shop itself.** Asked by the owner: once Jeebly has given a tracking number, nobody should mark the order by hand. The shop asks Jeebly about every parcel on the move at each 15-minute check and moves the order itself: dispatched when Jeebly has picked it up, out for delivery, delivered.
+- **Only on Jeebly's own words.** An order moves forwards only, only for a real booking, only on the answer for its own tracking number, and each move is in the audit log and the order's history. If Jeebly says something went wrong (not delivered, returned, cancelled, lost), the order is not changed: it is flagged for you, once.
+- **The invoice makes itself.** When an order is delivered (by Jeebly or handed over), the shop makes its invoice and emails it to the customer, once, if they gave an email. The invoice line on the order opens it, sends it again or sends it on WhatsApp.
+- **Fewer buttons on an order.** The second "Receipt / invoice" button is gone (one invoice, one place). With a courier booked, "Mark dispatched", "Mark delivered" and "Handed over in person" fold under "More"; without a courier they stay as they were. "Refresh tracking" stays, and now also brings the order up to date.
+- **Orders by month.** Orders → By month: one month at a time with its sales, delivered, not delivered yet and cancelled, and every order in one list (number, day, customer, items, total, how it was paid, status, delivered on). An order number opens that order; "Download for Excel" gives the list as a file.
+- **Newer base for the shop's image.** Node 26.15.1 (was 26.15.0), which carries the runtime's latest security fix; the reverse proxy (Caddy 2.11.9) and the updater's base (Alpine 3.25.1) are already the newest published.
+- **Other couriers.** A tracking number typed in for another courier cannot be followed (the shop cannot ask that courier), so those orders keep their buttons.
+- **Status.**
+  - **Benchmark:** no failed requests in any round (main first, alternating, 3 rounds, nothing else running). p95, branch vs main: home page 95–106 ms vs 87–137, courier 55–69 ms vs 62–73, catalogue 115–139 ms vs 118–126, gift page 63–82 ms vs 59–87. Requests per second: 864–1,351 vs 910–1,268, 804–994 vs 788–913, 850–980 vs 872–960, 898–966 vs 767–1,018. The ranges overlap in every scenario; none of these pages runs the new code.
+  - **Tests:** 1,531 of 1,531 (172 files) here; the backup-password browser file passed on its automatic second try (it fails now and then when three files run at once, as it did once in CI for the last release) and passes on its own. New: following a parcel (5), the same in a browser at 375 and 1280 px (2), the month and the invoice on delivery (2), By month in a browser (2). Two older tests that said "the owner marks delivered" now expect the shop to do it.
+  - **Dependency audit:** `npm audit`: 0 vulnerabilities (development tools included).
+  - **Security scan:** Checkmarx One through its API: main after the last release has no open finding in the shop's code or its dependencies; this branch had 4 new low ones, all in test files (a made-up phone number in a test order), marked not exploitable with that reason. Left: 106 base-image findings and 4 repository-settings findings. Of the 106, 44 are in the Node base image, most of them in npm's own bundled modules, which the shop's image deletes; the rest are in Caddy's and Alpine's newest published images and wait for their next releases.
+
 ## BUH-02.51.00 — 2026-12-23 21:45 UTC · [#93](https://github.com/cxsmtp/buh/pull/93)
 
 - **Past orders from a sheet.** Asked by the owner: bring in every sale made before the shop went live, so all orders and customers are in one place. Money → Past orders: download the sheet, fill in one row per item sold, upload it (Excel or CSV), and import.

@@ -119,10 +119,15 @@ test('at 375 and 1280 px: handed over though booked; one line of actions; latest
       const tops = await actions.locator(':scope > button, :scope > a, :scope > span').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))]);
       assert.ok(tops.length <= 2, `actions in one line (two at most), got ${tops.length} rows`);
     }
-    for (const label of ['Receipt / invoice', 'WhatsApp Customer', 'Cancel order', 'Handed over in person']) {
+    for (const label of ['WhatsApp Customer', 'Cancel order']) {
       assert.equal(await actions.getByRole('button', { name: label }).or(actions.getByRole('link', { name: label })).count(), 1, label);
     }
+    // BUH-02.52.00 (asked by the owner: fewer buttons): one invoice, in its own line, not a second
+    // "Receipt / invoice" button; with a courier booked, "Handed over in person" folds under More.
+    assert.equal(await actions.getByText('Receipt / invoice').count(), 0);
+    assert.equal(await actions.getByRole('button', { name: 'Handed over in person' }).isVisible(), false);
     assert.equal(await overflow(hp), false, `orders at ${width}: no sideways scroll`);
+    await actions.getByTestId('order-more').locator('summary').click();
     await actions.getByRole('button', { name: 'Handed over in person' }).click();
     await card.getByTestId('handed-over-badge').waitFor();
     assert.match(asked[0] ?? '', /Jeebly booking \(AWB JB-66\d+\) is cancelled with Jeebly first/);

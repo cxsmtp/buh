@@ -5,7 +5,8 @@ import { getOrder } from '@/lib/server/orders';
 
 /**
  * Admin "Refresh tracking": the booking's status and events from Jeebly, asked again now (only
- * status, description, hub and time). It never moves the order: the owner marks it delivered.
+ * status, description, hub and time). The shop follows a live parcel itself (followCarrier), so the
+ * order is sent back too: it may have moved on to dispatched or delivered with this answer.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -17,7 +18,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     enforceLimit(`carrier-tracking:${session.email}`, 120, 60 * 60 * 1000, 'Too many refreshes this hour. Please wait a little.');
     const tracking = await jeeblyTrackingFor(order, { fresh: true });
     if ('error' in tracking) throw new HttpError(502, tracking.error);
-    return json({ tracking });
+    return json({ tracking, order: getOrder(id) });
   } catch (err) {
     return handleRouteError(err, 'admin/orders/carrier-tracking');
   }

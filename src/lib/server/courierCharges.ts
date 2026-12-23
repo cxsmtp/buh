@@ -510,7 +510,7 @@ interface SyncState {
   at: string;
   checked: number;
   waiting: number;
-  /** AWB → when it was last asked: a finished shipment with no charge yet at most once a day, others every hour. */
+  /** AWB → when it was last asked: a finished shipment with no charge yet at most once a day, others at every check. */
   asked: Record<string, string>;
 }
 
@@ -523,7 +523,7 @@ export function syncState(): Omit<SyncState, 'asked'> | null {
  * Ask Jeebly about live shipments it may still have news about (past ones included), a few at a
  * time: at most `max` per run (every 15 minutes with the shop's checks, or "Check Jeebly now").
  */
-export async function syncJeeblyCharges({ max = 20, force = false }: { max?: number; force?: boolean } = {}): Promise<{ checked: number; waiting: number }> {
+export async function syncJeeblyCharges({ max = 40, force = false }: { max?: number; force?: boolean } = {}): Promise<{ checked: number; waiting: number }> {
   const { getSettings } = await import('./settings');
   const s = getSettings('courier').jeebly;
   const waiting = shipmentsToAsk();
@@ -536,7 +536,8 @@ export async function syncJeeblyCharges({ max = 20, force = false }: { max?: num
     if (!Number.isFinite(last)) return true;
     const sh = shipmentOf(awb);
     const finished = Boolean(sh?.status && FINAL.test(sh.status));
-    return Date.now() - last > (finished ? 24 : 1) * 3600_000;
+    // A parcel on the move is asked about at every check (15 minutes), so the order follows it closely.
+    return Date.now() - last > (finished ? 24 * 3600_000 : 14 * 60_000);
   };
   let checked = 0;
   if (s.liveBaseUrl && s.apiKey && s.clientKey) {
