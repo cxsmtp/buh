@@ -1,5 +1,20 @@
 # Changelog
 
+## BUH-02.51.00 — 2026-12-24 00:00 UTC · [#93](https://github.com/cxsmtp/buh/pull/93)
+
+- **Past orders from a sheet.** Asked by the owner: bring in every sale made before the shop went live, so all orders and customers are in one place. Money → Past orders: download the sheet, fill in one row per item sold, upload it (Excel or CSV), and import.
+- **The sheet.** An Excel workbook with the 20 columns, drop-downs for the emirate, how it was paid, where it was sold and the status, and a second page that explains each column. Needed for every order: the date, the customer's name and phone, the emirate, the item, its price and how it was paid; the rest is optional.
+- **Nothing is saved until you press Import.** The shop first shows what it read: how many orders are ready and their total, which rows must be corrected and why (a missing phone, a date it cannot read, rows of one order that disagree), what is missing but optional, and what it tidied (phones written +971…, names given capitals, emirates spelled out). Rows can be corrected on the page, or in the sheet and uploaded again.
+- **Never twice.** An order already imported is recognised when the sheet is uploaded again, so the corrected sheet adds only what is new. Each import can be undone in one press (orders changed since are kept).
+- **What an imported order is.** An order like any other, on the day it was sold: in Orders, Customers and Reports (so it counts towards the 12-month VAT threshold figure too). Stock is not changed, nothing is sent to the customer, no courier is booked and no invoice number is used.
+- **Email replies read more safely.** A reply to a chat that arrives as HTML only is now read by the shop itself in one pass, not by the mail library's HTML parser, which a new advisory says deeply nested markup can stall; that parser is also moved to its fixed version.
+- **No spreadsheet library.** Excel files are read and written by the shop's own small reader (size-capped, formulas never run), so there is no new package to keep patched.
+- **Status.**
+  - **Benchmark:** no failed requests in any round (main first, alternating, 3 rounds, nothing else running; the machine was slower than on earlier days for both). p95, branch vs main: home page 67–87 ms vs 71–98, courier 58–81 ms vs 50–73, catalogue 88–142 ms vs 103–123, gift page 47–162 ms vs 44–148. Requests per second: 983–1,663 vs 995–1,755, 786–1,110 vs 796–1,089, 890–1,178 vs 920–1,106, 811–1,197 vs 831–1,203. The ranges overlap in every scenario; none of these pages runs the new code.
+  - **Tests:** TESTS_PENDING_CI
+  - **Dependency audit:** `npm audit`: 0 vulnerabilities (development tools included), after moving `domutils` to 4.1.2 for six advisories published since the last release.
+  - **Security scan:** SCAN_PENDING
+
 ## BUH-02.50.00 — 2026-12-17 16:30 UTC · [#92](https://github.com/cxsmtp/buh/pull/92)
 
 - **A full security scan, and its findings worked through.** Asked by the owner: scan with Checkmarx One and bring the findings to zero. The first scan of the shop on the owner's Checkmarx One reported 412 findings. This release fixes the real ones; the false alarms are marked in Checkmarx, each with its reason written on it.

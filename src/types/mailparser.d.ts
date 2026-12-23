@@ -7,6 +7,7 @@ declare module 'mailparser' {
     subject?: string;
     from?: AddressObject;
     text?: string;
+    html?: string | false;
     messageId?: string;
     headers: Map<string, unknown>;
   }

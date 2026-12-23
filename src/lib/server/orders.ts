@@ -3311,9 +3311,238 @@ export function createBulkOrder(body: Obj, actor: string, idempotencyKey: string
   });
 }
 
-/** The bulk orders (newest first), for Money → Invoices. */
+/** The bulk orders (newest first), for Money → Invoices. Past orders from a sheet are not listed there (Money → Past orders). */
 export function listBulkOrders(limit = 200): Order[] {
-  return (getDb().prepare(`SELECT ${COLUMNS} FROM orders WHERE json_extract(data, '$.bulk') IS NOT NULL ORDER BY created_at DESC LIMIT ?`).all(Math.min(Math.max(1, limit), 1000)) as Row[]).map(fromRow);
+  return (getDb().prepare(`SELECT ${COLUMNS} FROM orders WHERE json_extract(data, '$.bulk') IS NOT NULL AND json_extract(data, '$.imported') IS NULL ORDER BY created_at DESC LIMIT ?`).all(Math.min(Math.max(1, limit), 1000)) as Row[]).map(fromRow);
+}
+
+// ── Past orders from a sheet (Money → Past orders) ──────────────────────────
+
+/** One past order, already checked (src/lib/orderImport.ts checkImport): amounts in fils, the day in the UAE. */
+export interface PastOrderInput {
+  /** What makes it the same order when the sheet is uploaded again: at most one order per key. */
+  key: string;
+  row: number;
+  ref: string;
+  date: string;
+  name: string;
+  phone: string;
+  email: string;
+  emirate: string;
+  area: string;
+  address: string;
+  lines: Array<{ title: string; size: string; colour: string; quantity: number; unitFils: number }>;
+  deliveryFils: number;
+  discountFils: number;
+  paidWith: 'cash' | 'bank_transfer' | 'card' | 'cheque' | 'unpaid';
+  reference: string;
+  channel: string;
+  status: 'delivered' | 'to_deliver' | 'cancelled';
+  notes: string;
+}
+
+const PAST_KEY = /^import-[0-9a-f]{40}$/;
+
+/** The order already made from each of these keys (an earlier import of the same sheet). */
+export function pastOrdersByKey(keys: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const find = getDb().prepare('SELECT id FROM orders WHERE idempotency_key = ?');
+  for (const k of keys) {
+    const r = find.get(k) as { id: string } | undefined;
+    if (r) out.set(k, r.id);
+  }
+  return out;
+}
+
+/** An order of the shop's own (not a past order) for the same phone, UAE day and total: the sheet's order may already be here. */
+export function shopOrderLike(phone: string, date: string, totalFils: number): string | null {
+  const from = new Date(`${date}T00:00:00+04:00`).toISOString();
+  const to = new Date(Date.parse(from) + 86_400_000).toISOString();
+  const r = getDb()
+    .prepare("SELECT id FROM orders WHERE phone = ? AND total_fils = ? AND created_at >= ? AND created_at < ? AND json_extract(data, '$.imported') IS NULL ORDER BY created_at LIMIT 1")
+    .get(phone, totalFils, from, to) as { id: string } | undefined;
+  return r?.id ?? null;
+}
+
+/**
+ * Past orders from the owner's sheet, saved together or not at all. Each is an order like a bulk
+ * order (createBulkOrder): counted in the sales on the day it was sold, its customer in Customers,
+ * its lines as written, no stock touched, nothing sent to the customer, no courier booked, no
+ * invoice number used. A key that already has an order is left alone (the same sheet uploaded
+ * twice adds nothing). Every value was checked before (checkImport) and is checked again here;
+ * every amount is whole fils. One audit entry for the import, written in the same transaction.
+ */
+export function createImportedOrders(list: PastOrderInput[], actor: string, batch: string): { created: string[]; already: string[]; totalFils: number } {
+  if (!/^imp-[0-9a-z-]{8,40}$/.test(batch)) throw new HttpError(400, 'batch is not valid.');
+  if (!list.length) throw new HttpError(400, 'There is nothing to import.');
+  if (list.length > 5000) throw new HttpError(400, 'At most 5,000 orders in one import.');
+  if (vatSettings().enabled) throw new HttpError(409, 'With VAT on, an order needs a tax invoice with its VAT: past orders cannot be imported here. Ask your accountant how to record them.', {}, { code: 'import_vat' });
+  const today = uaeDate(Date.now());
+  for (const o of list) {
+    const at = `Row ${o.row}`;
+    if (!PAST_KEY.test(o.key)) throw new HttpError(400, `${at}: key is not valid.`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(o.date) || o.date < '2015-01-01' || o.date > today || !Number.isFinite(Date.parse(`${o.date}T00:00:00Z`))) throw new HttpError(400, `${at}: the date is not valid.`);
+    if (!o.name || o.name.length > 120) throw new HttpError(400, `${at}: the customer’s name is required.`);
+    if (!/^\+[1-9]\d{7,14}$/.test(o.phone)) throw new HttpError(400, `${at}: the phone number is not valid.`);
+    if (o.email && !isCustomerEmail(o.email)) throw new HttpError(400, `${at}: the email is not valid.`);
+    if (!(EMIRATES_LIST as string[]).includes(o.emirate)) throw new HttpError(400, `${at}: the emirate is not valid.`);
+    if (!BULK_PAID.includes(o.paidWith)) throw new HttpError(400, `${at}: how it was paid is not valid.`);
+    if (!['delivered', 'to_deliver', 'cancelled'].includes(o.status)) throw new HttpError(400, `${at}: the status is not valid.`);
+    if (!o.lines.length || o.lines.length > BULK_LIMITS.lines) throw new HttpError(400, `${at}: 1 to ${BULK_LIMITS.lines} items in one order.`);
+    for (const l of o.lines) {
+      if (!l.title || l.title.length > BULK_LIMITS.description) throw new HttpError(400, `${at}: the item is required.`);
+      if (!Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > BULK_LIMITS.quantity) throw new HttpError(400, `${at}: the quantity is not valid.`);
+      if (!Number.isInteger(l.unitFils) || l.unitFils < 0 || l.unitFils > BULK_LIMITS.unitAed * 100) throw new HttpError(400, `${at}: the price is not valid.`);
+    }
+    for (const f of [o.deliveryFils, o.discountFils]) if (!Number.isInteger(f) || f < 0 || f > BULK_LIMITS.totalAed * 100) throw new HttpError(400, `${at}: an amount is not valid.`);
+    const total = o.lines.reduce((s, l) => s + l.unitFils * l.quantity, 0) + o.deliveryFils - o.discountFils;
+    if (total < 0 || total > BULK_LIMITS.totalAed * 100) throw new HttpError(400, `${at}: the total is not valid.`);
+  }
+
+  return auditedTransaction((auditOrThrow) => {
+    const created: string[] = [];
+    const already: string[] = [];
+    let totalFils = 0;
+    const now = new Date().toISOString();
+    const byKey = getDb().prepare('SELECT id FROM orders WHERE idempotency_key = ?');
+    for (const o of list) {
+      const prior = byKey.get(o.key) as { id: string } | undefined;
+      if (prior) {
+        already.push(prior.id);
+        continue;
+      }
+      let id = newOrderId();
+      while (getOrder(id)) id = newOrderId();
+      const subtotalFils = o.lines.reduce((s, l) => s + l.unitFils * l.quantity, 0);
+      const orderFils = subtotalFils + o.deliveryFils - o.discountFils;
+      // The sale's own day (noon in the UAE), so it is counted in the right month in Money → Reports.
+      const createdAt = new Date(`${o.date}T08:00:00Z`).toISOString();
+      const delivered = o.status === 'delivered';
+      const cancelled = o.status === 'cancelled';
+      const paid = o.paidWith !== 'unpaid' && !cancelled;
+      const order = {
+        id,
+        createdAt,
+        customer: {
+          fullName: o.name,
+          phone: o.phone,
+          ...(o.email ? { email: o.email } : {}),
+          emirate: o.emirate as Emirate,
+          area: o.area.slice(0, 100),
+          streetAddress: o.address.slice(0, 300),
+          buildingVilla: '',
+          flatVillaNo: '',
+        },
+        items: o.lines.map((l) => ({
+          productId: BULK_PRODUCT_ID,
+          title: l.title,
+          image: '',
+          profileId: 'bulk',
+          profileName: l.size.slice(0, 40),
+          mattressSize: '',
+          fittedSheet: '',
+          flatSheet: '',
+          pillowcases: '',
+          ...(l.colour ? { color: l.colour.slice(0, 40) } : {}),
+          unitPrice: aed(l.unitFils),
+          quantity: l.quantity,
+          totalPrice: aed(l.unitFils * l.quantity),
+          productType: 'bulk' as const,
+        })),
+        subtotal: aed(subtotalFils),
+        deliveryFee: aed(o.deliveryFils),
+        codFee: 0,
+        discount: aed(o.discountFils),
+        total: aed(orderFils),
+        // Cash is booked with cash on delivery, the rest with bank transfers (Reports by payment method).
+        paymentMethod: o.paidWith === 'cash' ? 'cod' : 'bank_transfer',
+        paymentStatus: paid ? 'paid' : 'pending',
+        status: cancelled ? 'cancelled' : delivered ? 'delivered' : 'confirmed',
+        source: { source: o.channel ? o.channel.slice(0, 40).toLowerCase() : 'past order', campaign: 'imported from a sheet' },
+        bulk: { by: actor, at: now, paidWith: cancelled ? 'unpaid' : o.paidWith, ...(o.reference ? { reference: o.reference.slice(0, 80) } : {}), ...(o.notes ? { note: o.notes.slice(0, 500) } : {}) },
+        imported: { batch, at: now, by: actor, row: o.row, ...(o.ref ? { ref: o.ref.slice(0, 40) } : {}), ...(o.channel ? { channel: o.channel.slice(0, 40) } : {}) },
+        ...(o.notes || o.ref ? { adminNotes: [o.ref ? `Your order no. ${o.ref.slice(0, 40)}` : '', o.notes.slice(0, 500)].filter(Boolean).join(' · ') } : {}),
+        courier: {
+          provider: 'manual',
+          serviceType: 'Scheduled',
+          awbNumber: '',
+          trackingUrl: '',
+          status: cancelled ? 'Cancelled (past order)' : delivered ? 'Delivered (past order)' : 'Past order – to deliver',
+          pickupDate: o.date,
+          weightKg: 0,
+          pieces: o.lines.reduce((s, l) => s + l.quantity, 0),
+          labelGenerated: false,
+          codAmountCollected: 0,
+          ...(delivered ? { deliveredAt: createdAt } : {}),
+        },
+      } as unknown as Order;
+      writeOrder(order, o.key);
+      logEvent(id, actor, 'imported', { batch, row: o.row, totalFils: orderFils, lines: o.lines.length, paidWith: o.paidWith, date: o.date, status: o.status });
+      created.push(id);
+      if (!cancelled) totalFils += orderFils;
+    }
+    if (created.length) auditOrThrow('order.imported', { by: actor, batch, orders: created.length, already: already.length, totalFils, first: created[0], last: created[created.length - 1] });
+    return { created, already, totalFils };
+  });
+}
+
+export interface ImportBatch {
+  batch: string;
+  at: string;
+  by: string;
+  orders: number;
+  totalFils: number;
+  from: string;
+  to: string;
+  /** Orders of it changed since (an invoice issued, a status changed, an edit): Undo leaves those. */
+  touched: number;
+}
+
+const UNTOUCHED = `(SELECT COUNT(*) FROM order_events e WHERE e.order_id = o.id) = 1
+  AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.order_id = o.id)
+  AND NOT EXISTS (SELECT 1 FROM courier_shipments c WHERE c.order_id = o.id)`;
+
+/** The imports made so far (newest first), each with what it added. */
+export function listImportBatches(): ImportBatch[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT json_extract(o.data, '$.imported.batch') AS batch, MIN(json_extract(o.data, '$.imported.at')) AS at, MIN(json_extract(o.data, '$.imported.by')) AS by,
+         COUNT(*) AS orders, SUM(CASE WHEN o.status <> 'cancelled' THEN o.total_fils ELSE 0 END) AS total, MIN(o.created_at) AS first, MAX(o.created_at) AS last,
+         SUM(CASE WHEN ${UNTOUCHED} THEN 0 ELSE 1 END) AS touched
+       FROM orders o WHERE json_extract(o.data, '$.imported.batch') IS NOT NULL GROUP BY batch ORDER BY at DESC LIMIT 200`
+    )
+    .all() as Array<{ batch: string; at: string; by: string; orders: number; total: number; first: string; last: string; touched: number }>;
+  return rows.map((r) => ({ batch: r.batch, at: r.at, by: r.by, orders: r.orders, totalFils: r.total, from: uaeDate(Date.parse(r.first)), to: uaeDate(Date.parse(r.last)), touched: r.touched }));
+}
+
+/**
+ * Undo an import: its orders are removed, as if the sheet had never been uploaded (the sheet can be
+ * corrected and uploaded again). Only orders nobody has touched since are removed: one with an
+ * invoice, a courier record or any change after the import stays (cancel it like any order).
+ * Audited in the same transaction; asking again removes nothing more.
+ */
+export function undoImportBatch(batch: string, actor: string): { removed: number; kept: number } {
+  if (!/^imp-[0-9a-z-]{8,40}$/.test(batch)) throw new HttpError(400, 'batch is not valid.');
+  return auditedTransaction((auditOrThrow) => {
+    const db = getDb();
+    const all = (db.prepare("SELECT COUNT(*) AS n FROM orders WHERE json_extract(data, '$.imported.batch') = ?").get(batch) as { n: number }).n;
+    if (!all) throw new HttpError(404, 'That import was not found (it may already be undone).');
+    const ids = (db.prepare(`SELECT o.id FROM orders o WHERE json_extract(o.data, '$.imported.batch') = ? AND ${UNTOUCHED}`).all(batch) as Array<{ id: string }>).map((r) => r.id);
+    const totalFils = ids.length ? (db.prepare(`SELECT COALESCE(SUM(total_fils), 0) AS t FROM orders WHERE id IN (${ids.map(() => '?').join(',')}) AND status <> 'cancelled'`).get(...ids) as { t: number }).t : 0;
+    const dropEvents = db.prepare('DELETE FROM order_events WHERE order_id = ?');
+    const dropVat = db.prepare('DELETE FROM order_vat WHERE order_id = ?');
+    const dropOrder = db.prepare('DELETE FROM orders WHERE id = ?');
+    for (const id of ids) {
+      dropEvents.run(id);
+      dropVat.run(id);
+      dropOrder.run(id);
+    }
+    if (ids.length) {
+      auditOrThrow('order.import_undone', { by: actor, batch, removed: ids.length, kept: all - ids.length, totalFils });
+      bump('orders');
+    }
+    return { removed: ids.length, kept: all - ids.length };
+  });
 }
 
 // ── Handed over in person ───────────────────────────────────────────────────

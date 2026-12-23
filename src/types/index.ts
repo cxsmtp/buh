@@ -251,6 +251,12 @@ export interface Order {
    * counted in the sales like any order. How and when it was paid (or that it is not yet).
    */
   bulk?: { by: string; at: string; paidWith: BulkPaidWith; reference?: string; note?: string };
+  /**
+   * A past order brought in from the owner's sheet (Money → Past orders): sold before the shop kept
+   * its orders, entered like a bulk order (`bulk` is set too: no stock, counted in the sales). The
+   * import it came with, its row in the sheet, the owner's own order number and where it was sold.
+   */
+  imported?: { batch: string; at: string; by: string; row: number; ref?: string; channel?: string };
   /** The hub's copy only: the order's PDF invoice, once issued (src/lib/server/invoices.ts). */
   invoice?: { number: string; issuedAt: string; emailedAt?: string; emailedTo?: string; sentCount: number; pdfPath: string; pdfUrl?: string };
   /** The order's private tracking page (/track/<order>.<mac>, never stored) and its full address when the shop's is set. */
