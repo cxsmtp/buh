@@ -69,6 +69,47 @@ function replyTo(): string | undefined {
   return undefined;
 }
 
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/**
+ * The words of an HTML-only email, read in one pass with no HTML parser: a reply from a stranger
+ * never reaches a parser that deeply nested markup can stall or crash. Only what is outside tags
+ * is kept (it is shown as text, escaped, like every chat message), up to 100,000 characters.
+ */
+export function plainFromHtml(html: string): string {
+  const src = html.slice(0, 400_000);
+  let out = '';
+  let i = 0;
+  while (i < src.length && out.length < 100_000) {
+    const lt = src.indexOf('<', i);
+    out += lt < 0 ? src.slice(i) : src.slice(i, lt);
+    if (lt < 0) break;
+    const gt = src.indexOf('>', lt);
+    if (gt < 0) break;
+    const tag = src.slice(lt + 1, Math.min(gt, lt + 12)).toLowerCase();
+    const name = /^\/?([a-z0-9]+)/.exec(tag)?.[1] ?? '';
+    i = gt + 1;
+    if (!tag.startsWith('/') && (name === 'script' || name === 'style' || name === 'head' || name === 'title')) {
+      // Not something the person wrote: skip to its end (or drop the rest if it never ends).
+      const end = src.toLowerCase().indexOf(`</${name}`, i);
+      if (end < 0) break;
+      i = end;
+    } else if (name === 'br' || name === 'p' || name === 'div' || name === 'tr' || name === 'li' || name === 'blockquote' || /^h[1-6]$/.test(name)) {
+      out += '\n';
+    }
+  }
+  return out
+    .slice(0, 100_000)
+    .replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
+      if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? m;
+      const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return code > 31 && code < 0x110000 && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** Keep only what the person wrote: drop the quoted conversation and signatures' reply headers. */
 export function newText(text: string): string {
   const out: string[] = [];
@@ -227,7 +268,8 @@ export async function checkMailbox(): Promise<number> {
       for (const uid of uids.slice(0, 50)) {
         const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
         if (!msg || !msg.source || msg.source.length > 2_000_000) continue;
-        const parsed = await simpleParser(msg.source, { skipHtmlToText: false, skipImageLinks: true });
+        // No HTML-to-text in the mail library: an HTML-only reply is read by plainFromHtml (no parser).
+        const parsed = await simpleParser(msg.source, { skipHtmlToText: true, skipTextToHtml: true, skipImageLinks: true });
         const auth = parsed.headers.get('authentication-results');
         const outcome = await acceptMail({
           ownMail: parsed.headers.has(OWN_HEADER.toLowerCase()),
@@ -235,7 +277,7 @@ export async function checkMailbox(): Promise<number> {
           messageId: parsed.messageId || `uid:${uid}`,
           subject: parsed.subject || '',
           from: parsed.from?.value[0]?.address || '',
-          text: parsed.text || '',
+          text: parsed.text || (typeof parsed.html === 'string' ? plainFromHtml(parsed.html) : ''),
           authResults: Array.isArray(auth) ? auth.join(' ') : String(auth ?? ''),
         });
         if (outcome !== 'ignored') posted++;
