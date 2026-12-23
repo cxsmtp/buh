@@ -29,7 +29,7 @@
     "lucide-react": "^1.57.0",
     "mailparser": "3.12.4",
     "next": "16.4.6",
-    "nodemailer": "^10.4.1",
+    "nodemailer": "^10.6.3",
     "postcss": "^8.5.30",
     "qrcode": "1.5.4",
     "react": "19.3.0",
@@ -55,7 +55,7 @@
   },
   "overrides": {
     "debug": "4.4.3",
-    "nodemailer": "^10.4.1",
+    "nodemailer": "^10.6.3",
     "qs": "^6.17.1",
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.13"
