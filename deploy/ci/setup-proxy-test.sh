@@ -35,6 +35,7 @@ fail() {
   docker ps -a >&2 || true
   docker logs --tail 60 "$NAME-updater" >&2 || true
   docker logs --tail 30 "$NAME-proxy" >&2 || true
+  ss -ltnp 2> /dev/null | grep -E ':(80|443)\b' >&2 || true
   exit 1
 }
 id_of() { docker image inspect -f '{{.Id}}' "$1"; }
@@ -130,6 +131,20 @@ wait_for 90 "the shop" curl --noproxy '*' -sf --max-time 10 "http://127.0.0.1:$P
 docker exec "$NAME" node -e "require('fs').writeFileSync('/data/ci-marker', 'x')"
 
 step "2. the one-line set-up, with the HTTPS proxy"
+# The proxy listens on this machine's ports 80 and 443. Seen once in CI (23 Dec 2026): "listen tcp
+# :443: bind: address already in use" with nothing of ours running there. So: wait up to a minute
+# for the ports to be free, and say who holds them if they are not, before anything is set up.
+port_busy() { ss -Hltn "sport = :$1" 2> /dev/null | grep -q .; }
+for port in 80 443; do
+  for _ in $(seq 1 60); do
+    port_busy "$port" || break
+    sleep 1
+  done
+  if port_busy "$port"; then
+    ss -ltnp "sport = :$port" >&2 || true
+    fail "port $port on this machine is in use by something else (listed above)"
+  fi
+done
 docker run --rm --pids-limit 128 --security-opt label=disable -v "$ENGINE_SOCKET:/var/run/docker.sock" -e "SOCK=unix://$ENGINE_SOCKET" \
   -e PROXY_TLS_INTERNAL=1 -e HEAL_CHECK_SECONDS=3 -e SELF_CHECK_SECONDS=5 -e PROXY_SETTLE_SECONDS=3 -e HANDOVER_SECONDS=60 \
   "$UPDATER_REF" setup "$NAME" --image "$LATEST" --minutes 0 --proxy "$DOMAIN" --email ci@example.com --proxy-image "$PROXY_REF" \
