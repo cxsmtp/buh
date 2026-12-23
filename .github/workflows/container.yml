@@ -55,8 +55,15 @@ jobs:
       # First, with the runner's own Node: the browser installer stalls after its download on
       # Node 26 (it sat there until the job timed out). The same Playwright version as the lockfile.
       - name: Browser for the end-to-end tests
-        timeout-minutes: 10
-        run: npx --yes "playwright@$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")" install --with-deps chromium
+        timeout-minutes: 14
+        # The runner's package mirror sometimes stalls mid-download (23 Dec 2026: the step sat on a
+        # font package for 10 minutes): each try is capped, and it is tried once more.
+        run: |
+          pw="playwright@$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")"
+          timeout 400 npx --yes "$pw" install --with-deps chromium || {
+            echo "The browser install did not finish: trying once more"
+            timeout 400 npx --yes "$pw" install --with-deps chromium
+          }
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
