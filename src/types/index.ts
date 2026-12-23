@@ -173,6 +173,10 @@ export interface CourierDetails {
   carrierName?: string;
   courierNotes?: string;
   codAmountCollected?: number;
+  /** The carrier's own latest words for this parcel, as the shop last heard them (it follows live Jeebly bookings itself). */
+  carrierStatus?: string;
+  /** When the shop last heard from the carrier about this parcel. */
+  carrierCheckedAt?: string;
 }
 
 export interface Order {
@@ -375,7 +379,7 @@ export interface CardPayment {
 
 /** Something on an order the owner must look at (a refund that failed, a booking after a cancel…). Admin only. */
 export interface OrderAttention {
-  kind: 'refund_failed' | 'booked_after_cancel' | 'refund_outside_stripe' | 'card_unreachable' | 'call_customer' | 'bank_unconfirmed' | 'card_dispute' | 'paid_after_cancel';
+  kind: 'refund_failed' | 'booked_after_cancel' | 'refund_outside_stripe' | 'card_unreachable' | 'call_customer' | 'bank_unconfirmed' | 'card_dispute' | 'paid_after_cancel' | 'carrier_problem';
   text: string;
   at: string;
 }

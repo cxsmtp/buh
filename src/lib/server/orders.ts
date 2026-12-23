@@ -27,10 +27,11 @@ import { kvGet, kvSet } from './kv';
 import { logEvent as logEvent_ } from './log';
 import { issuePayLink, payPathOf } from './bankPay';
 import { claimDeal, dealForOrder } from './photoDeals';
-import { creditInFils, creditOutFils, dueOnDeliveryFils, heldFils } from '@/lib/orderMoney';
+import { classifyOrder, creditInFils, creditOutFils, dueOnDeliveryFils, heldFils, saleFils } from '@/lib/orderMoney';
 import { waMeLink } from '@/lib/whatsappConfirm';
 import { validatePhone } from '@/lib/otpService';
 import { DEFAULT_PACKAGING_GRAMS, shipmentWeight } from '@/lib/shipmentWeight';
+import { carrierStep, followedByShop } from '@/lib/carrierStatus';
 
 /**
  * Orders, stored on the server. Everything that decides what a customer pays
@@ -178,7 +179,7 @@ const COLUMNS =
   'data, wa_code, phone_check, wa_hold, wa_opened_at, phone_checked_at, phone_checked_by, card_state, payment_ref, paid_fils, paid_at, card_label, refund_ref, refunded_at, card_livemode, refunded_fils, refund_outside_at, needs_attention, ' +
   'id, status, payment_status, pay_nonce, pay_expires_at, bank_state, transfer_uploads, transfer_uploaded_at, bank_emailed_at, bank_checked_at, bank_checked_by, ' +
   'phone_check_method, wa_cancel_at, wa_unopened_cancel_at';
-const ATTENTION_KINDS: OrderAttention['kind'][] = ['refund_failed', 'booked_after_cancel', 'refund_outside_stripe', 'card_unreachable', 'call_customer', 'bank_unconfirmed', 'card_dispute', 'paid_after_cancel'];
+const ATTENTION_KINDS: OrderAttention['kind'][] = ['refund_failed', 'booked_after_cancel', 'refund_outside_stripe', 'card_unreachable', 'call_customer', 'bank_unconfirmed', 'card_dispute', 'paid_after_cancel', 'carrier_problem'];
 const CARD_STATES: CardState[] = ['pending', 'failed', 'paid', 'refund_pending', 'refunded', 'canceled'];
 const BANK_STATES: BankState[] = ['awaiting', 'uploaded', 'not_received', 'paid'];
 
@@ -387,6 +388,94 @@ export function searchOrders({ q = '', status, kind, before, limit = 30 }: Order
     .prepare(`SELECT ${COLUMNS}, created_at FROM orders ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ${NEWEST} LIMIT ?`)
     .all(...args, n + 1) as Array<Row & { created_at: string }>;
   return { orders: rows.slice(0, n).map(fromRow), next: rows.length > n ? cursorOf(rows[n - 1]) : null };
+}
+
+// ── Orders by month ──────────────────────────────────────────────────────────
+
+/** One order in the month's list: what a quick look needs, nothing private beyond the hub's own list. */
+export interface MonthRow {
+  id: string;
+  /** The UAE day it was placed (or sold, for a past order). */
+  date: string;
+  name: string;
+  phone: string;
+  emirate: string;
+  /** "2 × King bedsheet set" or "3 items (5 pieces)". */
+  items: string;
+  totalFils: number;
+  /** What it adds to sales (0 when cancelled; less card refunds). */
+  saleFils: number;
+  paidWith: string;
+  paid: boolean;
+  status: OrderStatus;
+  deliveredOn: string;
+  carrier: string;
+  awb: string;
+  /** Brought in from a sheet (Money → Past orders). */
+  past: boolean;
+}
+export interface MonthView {
+  month: string;
+  /** Every month that has orders, newest first. */
+  months: Array<{ month: string; orders: number }>;
+  rows: MonthRow[];
+  totals: { orders: number; delivered: number; onTheWay: number; waiting: number; cancelled: number; salesFils: number; deliveredFils: number; pieces: number };
+}
+
+const PAID_WITH: Record<string, string> = { cod: 'Cash on delivery', bank_transfer: 'Bank transfer', online_card: 'Card' };
+/** A month's first moment in the UAE (UTC+4, no daylight saving) as the stored UTC text. */
+const monthStart = (month: string) => new Date(`${month}-01T00:00:00+04:00`).toISOString();
+const nextMonth = (month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
+/**
+ * Orders → By month: every order placed in one UAE month (newest first) with the month's totals,
+ * and the months that have orders. Sales are counted as everywhere else (saleFils: a cancelled
+ * order adds nothing). Reads only.
+ */
+export function ordersOfMonth(month?: string): MonthView {
+  if (month !== undefined && (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < '2015-01' || month > '2100-12')) throw new HttpError(400, 'Choose a month.');
+  const months = getDb()
+    .prepare("SELECT substr(datetime(created_at, '+4 hours'), 1, 7) AS month, COUNT(*) AS orders FROM orders GROUP BY 1 ORDER BY 1 DESC LIMIT 240")
+    .all() as Array<{ month: string; orders: number }>;
+  const chosen = month ?? months[0]?.month ?? uaeDate(Date.now()).slice(0, 7);
+  const list = (getDb().prepare(`SELECT ${COLUMNS} FROM orders WHERE created_at >= ? AND created_at < ? ${NEWEST} LIMIT 5000`).all(monthStart(chosen), monthStart(nextMonth(chosen))) as Row[]).map(fromRow);
+  const totals = { orders: 0, delivered: 0, onTheWay: 0, waiting: 0, cancelled: 0, salesFils: 0, deliveredFils: 0, pieces: 0 };
+  const rows = list.map((o): MonthRow => {
+    const pieces = o.items.reduce((n, i) => n + i.quantity, 0);
+    const sale = saleFils(o);
+    totals.orders++;
+    totals.salesFils += sale;
+    if (o.status === 'delivered') {
+      totals.delivered++;
+      totals.deliveredFils += sale;
+    } else if (o.status === 'cancelled') totals.cancelled++;
+    else if (o.status === 'pending_confirmation' || o.status === 'pending_payment') totals.waiting++;
+    else totals.onTheWay++;
+    if (o.status !== 'cancelled') totals.pieces += pieces;
+    const c = o.courier;
+    const real = Boolean(c.awbNumber) && !c.simulated;
+    return {
+      id: o.id,
+      date: uaeDate(Date.parse(o.createdAt) || Date.now()),
+      name: o.customer.fullName,
+      phone: o.customer.phone,
+      emirate: o.customer.emirate,
+      items: o.items.length === 1 ? `${o.items[0].quantity} × ${o.items[0].title}` : `${o.items.length} items (${pieces} pieces)`,
+      totalFils: fils(o.total),
+      saleFils: sale,
+      paidWith: o.bulk ? ({ cash: 'Cash', bank_transfer: 'Bank transfer', card: 'Card', cheque: 'Cheque', unpaid: 'Not paid yet' } as Record<string, string>)[o.bulk.paidWith] ?? '' : PAID_WITH[o.paymentMethod] ?? '',
+      paid: classifyOrder(o).paid,
+      status: o.status,
+      deliveredOn: o.status === 'delivered' ? uaeDate(Date.parse(o.handedOver?.at ?? c.deliveredAt ?? '') || Date.parse(o.createdAt) || Date.now()) : '',
+      carrier: o.handedOver ? 'By hand' : real ? (c.provider === 'jeebly' ? 'Jeebly' : c.provider === 'echo' ? 'Eco Express' : c.carrierName || 'Courier') : '',
+      awb: real ? c.awbNumber : '',
+      past: Boolean(o.imported),
+    };
+  });
+  return { month: chosen, months, rows, totals };
 }
 
 let totalsCache: { key: string; at: number; totals: HubTotals } | undefined;
@@ -2337,6 +2426,76 @@ export function recordBooking(id: string, actor: string, booking: Partial<Order[
   });
   if (raced) notifyAttention(saved);
   return saved;
+}
+
+const STEP_RANK: Partial<Record<OrderStatus, number>> = { confirmed: 0, dispatched: 1, out_for_delivery: 2, delivered: 3 };
+
+/**
+ * The carrier answered about this order's parcel (a live Jeebly booking the shop follows): the
+ * order moves with it, by itself. Picked up or in transit → dispatched; out for delivery; delivered.
+ * Only forwards, only for an order that is confirmed or on its way, only on the carrier's own
+ * words for this order's tracking number, and written to the audit log before it counts. Words
+ * that say something went wrong never move or cancel anything: the order is flagged for the owner
+ * (once per status). Words the shop does not know change nothing. The same answer twice changes
+ * nothing.
+ */
+export function followCarrier(id: string, heard: { awb: string; lastStatus: string; events?: Array<{ status: string; at: string }> }, now = Date.now()): { moved?: OrderStatus; flagged?: boolean } {
+  const words = String(heard.lastStatus ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80);
+  const step = carrierStep(words);
+  let flagged = false as boolean;
+  let moved: OrderStatus | undefined;
+  const saved = auditedTransaction((auditFn) => {
+    const order = getOrder(id);
+    if (!order || !followedByShop(order.courier)) return undefined;
+    const c = order.courier;
+    // Only the carrier's answer for this order's own tracking number.
+    if (heard.awb && heard.awb.toLowerCase() !== c.awbNumber.toLowerCase()) return undefined;
+    const at = new Date(now).toISOString();
+    const sameWords = (c.carrierStatus ?? '') === words;
+    const from = order.status;
+    const rank = STEP_RANK[from];
+    const open = from === 'confirmed' || from === 'dispatched' || from === 'out_for_delivery';
+    const cardOk = order.paymentMethod !== 'online_card' || order.card?.state === 'paid';
+    if (step && step !== 'problem' && open && cardOk && !order.handedOver && rank !== undefined && STEP_RANK[step]! > rank) {
+      if (step === 'delivered') {
+        // The carrier's own time of delivery when it gives one that makes sense; else now.
+        const said = Date.parse(heard.events?.find((e) => carrierStep(e.status) === 'delivered')?.at ?? '');
+        const booked = Date.parse(c.dispatchedAt ?? order.createdAt);
+        c.deliveredAt = Number.isFinite(said) && said <= now + 60_000 && (!Number.isFinite(booked) || said >= booked - 60_000) ? new Date(said).toISOString() : at;
+      }
+      c.carrierStatus = words;
+      c.carrierCheckedAt = at;
+      order.status = step;
+      moved = step;
+      writeOrder(order);
+      logEvent(id, 'jeebly', 'carrier_status', { from, to: step, carrier: words, awb: c.awbNumber });
+      auditFn('order.carrier_status', { by: 'jeebly', orderId: id, awb: c.awbNumber, carrier: words, status: { from, to: step }, amountFils: fils(order.total), paymentMethod: order.paymentMethod });
+      return getOrder(id);
+    }
+    if (step === 'problem' && open && !sameWords) {
+      c.carrierStatus = words;
+      c.carrierCheckedAt = at;
+      writeOrder(order);
+      // Something the owner already has to look at is not written over.
+      if (!order.attention) {
+        setAttention(id, 'carrier_problem', `Jeebly says “${words}” for this parcel (AWB ${c.awbNumber}). The order was not changed: check with Jeebly, then mark it delivered, book again or cancel it.`);
+        flagged = true;
+      }
+      logEvent(id, 'jeebly', 'carrier_problem', { carrier: words, awb: c.awbNumber, flagged });
+      auditFn('order.carrier_problem', { by: 'jeebly', orderId: id, awb: c.awbNumber, carrier: words, flagged });
+      return getOrder(id);
+    }
+    // Nothing to move: what the carrier says is kept for the order card (no audit entry for a look).
+    if (words && (!sameWords || now - (Date.parse(c.carrierCheckedAt ?? '') || 0) > 10 * 60_000)) {
+      c.carrierStatus = words;
+      c.carrierCheckedAt = at;
+      writeOrder(order);
+    }
+    return undefined;
+  });
+  if (flagged) notifyAttention(saved);
+  else if (moved) bump('orders');
+  return { ...(moved ? { moved } : {}), ...(flagged ? { flagged } : {}) };
 }
 
 /** Courier choices for a tracking number typed in by the owner. */

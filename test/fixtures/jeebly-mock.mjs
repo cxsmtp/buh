@@ -113,5 +113,24 @@ export function installJeeblyMock(script) {
   };
 }
 
-// As a preload for the e2e server: on only with JEEBLY_MOCK=1.
-if (process.env.JEEBLY_MOCK === '1') installJeeblyMock();
+// As a preload for the e2e server: on only with JEEBLY_MOCK=1. With JEEBLY_MOCK_SAYS (a JSON file
+// of { "<AWB>": "<status>" }, read at each question) a test decides what Jeebly says for a parcel.
+if (process.env.JEEBLY_MOCK === '1') {
+  const file = process.env.JEEBLY_MOCK_SAYS;
+  installJeeblyMock(
+    file
+      ? {
+          track: async (call) => {
+            const awb = String(call.body.reference_number ?? '');
+            let says = {};
+            try {
+              says = JSON.parse((await import('node:fs')).readFileSync(file, 'utf8'));
+            } catch {
+              // no file yet: Jeebly's usual answer
+            }
+            return typeof says[awb] === 'string' ? REPLIES.tracking(awb, says[awb]) : undefined;
+          },
+        }
+      : undefined
+  );
+}

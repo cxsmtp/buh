@@ -2,9 +2,9 @@ import type { Order } from '@/types';
 import { callJeebly, fetchJeeblyLabel, JEEBLY_API, jeeblyOk, jeeblySaid, mapJeeblyTracking, type JeeblyTracking } from '@/lib/jeeblyApi';
 import { auditOrThrow } from './audit';
 import { noteJeeblyReply } from './courierCharges';
-import { redact } from './log';
+import { logEvent, redact } from './log';
 import { HttpError } from './http';
-import { assertHandoverReady, checkHandoverBody, courierStillBooked, getOrder, handOverOrder, noteCarrierCancel } from './orders';
+import { assertHandoverReady, checkHandoverBody, courierStillBooked, followCarrier, getOrder, handOverOrder, noteCarrierCancel } from './orders';
 import { rateLimit } from './rateLimit';
 import { getSettings } from './settings';
 
@@ -73,6 +73,17 @@ export async function jeeblyTrackingFor(order: Order, { fresh = false } = {}): P
     : mapJeeblyTracking(call.data) ?? { error: `Jeebly gave no tracking (HTTP ${call.status})${jeeblySaid(call.data, [access.keys.apiKey, access.keys.clientKey]) ? `: ${jeeblySaid(call.data, [access.keys.apiKey, access.keys.clientKey])}` : ''}.` };
   // What Jeebly says the shipment cost, when its tracking says so: a courier expense in Money.
   if (call.reached && !('error' in value)) noteJeeblyReply(order, call.data);
+  // The shop follows the parcel itself: picked up → dispatched, out for delivery, delivered (audited;
+  // only a live booking, only forwards). A failure here never hides the tracking that was read.
+  if (call.reached && !('error' in value) && access.env === 'live') {
+    try {
+      const { moved } = followCarrier(order.id, value);
+      // Delivered: the invoice is made and emailed to the customer (once; never holds the tracking up).
+      if (moved === 'delivered') void import('./invoices').then((m) => m.invoiceOnDelivery(order.id)).catch(() => undefined);
+    } catch (err) {
+      logEvent('warn', 'carrier_follow_failed', { order: order.id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
   if (tracked.size > 5000) tracked.clear();
   tracked.set(key, { at: Date.now(), value });
   return value;

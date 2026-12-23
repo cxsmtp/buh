@@ -34,6 +34,8 @@ import { OrderEdit, orderEditable } from './OrderEdit';
 import { OrderInvoice } from './OrderInvoice';
 import { trackLinkOf } from '@/lib/whatsappConfirm';
 import { DEFAULT_PACKAGING_GRAMS, shipmentWeight } from '@/lib/shipmentWeight';
+import { followedByShop } from '@/lib/carrierStatus';
+import { OrdersByMonth } from './OrdersByMonth';
 import { aed2, BLOCKED_MESSAGE, carrierLabel, ECO_LIVE_NOT_CONNECTED, jeeblyMode, LIVE_OFF_WARNING } from '@/lib/courierMode';
 import { EnterTrackingDialog } from './EnterTrackingDialog';
 
@@ -154,6 +156,9 @@ const TONES = {
   muted: 'bg-sand text-ink-soft border-line',
 };
 
+/** An open order whose parcel the shop follows itself (a live Jeebly booking): no marking needed. */
+const following = (order: Order) => followedByShop(order.courier) && ['confirmed', 'dispatched', 'out_for_delivery'].includes(order.status) && !order.handedOver;
+
 /** Status moves the server allows (src/lib/server/orders.ts), with their button labels. */
 const NEXT_ACTIONS: Partial<Record<Order['status'], Array<{ to: Order['status']; label: string }>>> = {
   confirmed: [{ to: 'dispatched', label: 'Mark dispatched' }],
@@ -231,7 +236,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
     if (ok && carrier?.message) alert(carrier.message);
   };
 
-  /** "Refresh tracking": Jeebly's status and events now (shown only; the owner marks delivered). */
+  /** "Refresh tracking": Jeebly's status and events now. The shop follows a live parcel itself, so the order may come back moved on. */
   const [tracking, setTracking] = useState<Record<string, { lastStatus: string; events: Array<{ status: string; desc: string; hub: string; at: string }> } | { error: string }>>({});
   const refreshTracking = async (order: Order) => {
     setBusyOrderId(order.id);
@@ -239,6 +244,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
     const data = res ? await res.json().catch(() => ({})) : {};
     setBusyOrderId('');
     setTracking((t) => ({ ...t, [order.id]: res?.ok && data.tracking ? data.tracking : { error: data.message || 'Could not reach Jeebly.' } }));
+    if (res?.ok && data.order) onOrderChanged(data.order);
   };
 
   /** "Cancel & refund AED X": refunds what is left through Stripe, recorded from Stripe's answer; the order is cancelled. */
@@ -292,6 +298,8 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   // The order being checked with the scanner (one at a time).
   const [packing, setPacking] = useState('');
   const [filter, setFilterNow] = useState<OrderFilter>('all');
+  // Orders → By month: the month's totals and every order in one list, in place of the cards.
+  const [byMonth, setByMonth] = useState(false);
   // Search (order number, name, phone): the hub's own list at once, older finished orders from the server.
   const [query, setQuery] = useState('');
   const [visible, setVisible] = useState(ORDERS_PAGE);
@@ -562,7 +570,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
           autoComplete="off"
           maxLength={60}
           value={query}
-          onChange={(e) => show(filter, e.target.value)}
+          onChange={(e) => (setByMonth(false), show(filter, e.target.value))}
           placeholder="Search: order number, name or phone"
           data-testid="order-search"
           className="w-full min-h-11 px-3.5 rounded-xl border border-line-strong bg-surface text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-gold"
@@ -590,17 +598,26 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setFilter(tab.id)}
-              aria-pressed={filter === tab.id}
+              onClick={() => (setByMonth(false), setFilter(tab.id))}
+              aria-pressed={!byMonth && filter === tab.id}
               data-testid={`order-filter-${tab.id}`}
               className={`${TAP} px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                filter === tab.id ? 'bg-ink text-paper shadow-sm' : 'bg-surface text-ink-soft hover:bg-sand border border-line'
+                !byMonth && filter === tab.id ? 'bg-ink text-paper shadow-sm' : 'bg-surface text-ink-soft hover:bg-sand border border-line'
               }`}
             >
               <span>{tab.label}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${filter === tab.id ? 'bg-gold text-ink font-bold' : 'bg-sand-deep text-ink-soft'}`}>{chipCount(tab.id)}</span>
+              <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${!byMonth && filter === tab.id ? 'bg-gold text-ink font-bold' : 'bg-sand-deep text-ink-soft'}`}>{chipCount(tab.id)}</span>
             </button>
           ))}
+        <button
+          type="button"
+          onClick={() => setByMonth(true)}
+          aria-pressed={byMonth}
+          data-testid="order-filter-month"
+          className={`${TAP} px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center ${byMonth ? 'bg-ink text-paper shadow-sm' : 'bg-surface text-ink-soft hover:bg-sand border border-line'}`}
+        >
+          By month
+        </button>
       </div>
 
       {/* Every label waiting for dispatch in one PDF (A4: two per sheet), or straight to the printer's email */}
@@ -636,8 +653,10 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
         );
       })()}
 
+      {byMonth && <OrdersByMonth onOpen={(id) => (setByMonth(false), show('all', id))} />}
+
       {/* Orders List */}
-      <div className="space-y-3">
+      <div className={byMonth ? 'hidden' : 'space-y-3'}>
         {filteredOrders.length === 0 ? (
           <div className="bg-surface rounded-2xl p-8 text-center border border-line text-ink-muted text-xs" data-testid="orders-empty" role="status">
             {found.loading ? (terms ? 'Searching…' : 'Loading…') : olderFrom ? 'None among the newest orders. Older ones may match: load them below.' : terms ? `No order matches “${query.trim()}”${filter === 'all' ? '' : ' under this filter'}.` : 'No orders found under this filter.'}
@@ -787,6 +806,13 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                   </div>
                 </div>
 
+                {following(order) && (
+                  <p data-testid="order-followed" className="rounded-xl border border-success-line bg-success-soft px-2.5 py-1.5 text-[11px] text-success">
+                    <strong>Followed automatically.</strong> Jeebly: {order.courier.carrierStatus || 'booked, no news yet'}
+                    {order.courier.carrierCheckedAt ? ` (checked ${new Date(order.courier.carrierCheckedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})` : ''}. The shop marks this order dispatched and delivered by itself.
+                  </p>
+                )}
+
                 {tracking[order.id] && (
                   <div data-testid="carrier-tracking" role="status" className="rounded-xl border border-line bg-ivory p-2.5 text-[11px] space-y-1">
                     {'error' in tracking[order.id] ? (
@@ -798,7 +824,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                           <>
                             <div className="font-semibold text-ink">
                               Jeebly: {t.lastStatus || 'no status yet'}
-                              {/^delivered$/i.test(t.lastStatus) && order.status !== 'delivered' ? ' — check it, then tap “Mark delivered”.' : ''}
+                              {/^delivered$/i.test(t.lastStatus) && order.status !== 'delivered' && !followedByShop(order.courier) ? ' — check it, then tap “Mark delivered”.' : ''}
                             </div>
                             <ul className="space-y-0.5 text-ink-soft">
                               {t.events.slice(0, 4).map((e, i) => (
@@ -909,17 +935,6 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 )}
 
                 {/* Action Buttons */}
-                    {/* The order's printable receipt (a tax invoice with VAT on): the server decides which. */}
-                    <a
-                      href={`/api/admin/orders/${order.id}/invoice`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-testid="order-invoice-link"
-                      className="min-h-11 md:min-h-0 flex items-center gap-1.5 text-[11px] text-ink bg-surface hover:bg-sand border border-line-strong font-semibold px-2 py-1 rounded-lg"
-                    >
-                      <Printer className="w-3 h-3 text-gold" aria-hidden="true" />
-                      <span>Receipt / invoice</span>
-                    </a>
                     {/* Print Label only once the carrier has issued the AWB */}
                     {order.courier.awbNumber && order.courier.labelGenerated && (
                       <button
@@ -954,7 +969,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                       <CheckCircle2 className="w-4 h-4 text-gold-light" />
                       <span>Confirm & Assign Courier</span>
                     </button>
-                  ) : order.status === 'confirmed' ? (
+                  ) : order.status === 'confirmed' && !following(order) ? (
                     <span className="text-success font-semibold flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Ready for Dispatch
@@ -1001,29 +1016,46 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                       )}
                     </>
                   )}
-                  {!['delivered', 'cancelled', 'pending_payment'].includes(order.status) && (
-                    <button
-                      type="button"
-                      disabled={busyOrderId === order.id}
-                      onClick={() => void handOver(order)}
-                      data-testid="order-handover"
-                      title={courierBooked(order) ? 'Collected by the customer or brought by hand: the courier booking is cancelled, then the order is delivered' : 'Collected by the customer or brought by hand: delivered without a courier'}
-                      className="min-h-11 md:min-h-0 inline-flex items-center px-2 py-1 rounded-lg font-semibold border border-success-line bg-success-soft text-success hover:opacity-90 disabled:opacity-50"
-                    >
-                      Handed over in person
-                    </button>
-                  )}
-                  {(heldForWhatsApp(order) ? [] : NEXT_ACTIONS[order.status] || []).map((action) => (
-                    <button
-                      key={action.to}
-                      type="button"
-                      disabled={busyOrderId === order.id}
-                      onClick={() => patchOrder(order, { status: action.to })}
-                      className="min-h-11 md:min-h-0 inline-flex items-center px-2 py-1 rounded-lg font-semibold border border-line bg-ivory text-ink hover:bg-sand disabled:opacity-50"
-                    >
-                      {action.label}
-                    </button>
-                  ))}
+                  {/* With a courier booked the parcel is the courier's: handing over and marking by hand are
+                      rarely needed, so they fold away under "More" (asked by the owner: fewer buttons). */}
+                  {(() => {
+                    const handover = !['delivered', 'cancelled', 'pending_payment'].includes(order.status) ? (
+                      <button
+                        key="handover"
+                        type="button"
+                        disabled={busyOrderId === order.id}
+                        onClick={() => void handOver(order)}
+                        data-testid="order-handover"
+                        title={courierBooked(order) ? 'Collected by the customer or brought by hand: the courier booking is cancelled, then the order is delivered' : 'Collected by the customer or brought by hand: delivered without a courier'}
+                        className="min-h-11 md:min-h-0 inline-flex items-center px-2 py-1 rounded-lg font-semibold border border-success-line bg-success-soft text-success hover:opacity-90 disabled:opacity-50"
+                      >
+                        Handed over in person
+                      </button>
+                    ) : null;
+                    const marks = (heldForWhatsApp(order) ? [] : NEXT_ACTIONS[order.status] || []).map((action) => (
+                      <button
+                        key={action.to}
+                        type="button"
+                        disabled={busyOrderId === order.id}
+                        onClick={() => patchOrder(order, { status: action.to })}
+                        className="min-h-11 md:min-h-0 inline-flex items-center px-2 py-1 rounded-lg font-semibold border border-line bg-ivory text-ink hover:bg-sand disabled:opacity-50"
+                      >
+                        {action.label}
+                      </button>
+                    ));
+                    const folded = courierBooked(order) || following(order);
+                    if (!folded) return [handover, ...marks];
+                    if (!handover && !marks.length) return null;
+                    return (
+                      <details data-testid="order-more" className="basis-full sm:basis-auto">
+                        <summary className="min-h-11 md:min-h-0 inline-flex items-center px-2 py-1 rounded-lg font-semibold text-ink-soft cursor-pointer hover:bg-sand">More</summary>
+                        <div className="mt-1 flex flex-wrap gap-2">
+                          {marks}
+                          {handover}
+                        </div>
+                      </details>
+                    );
+                  })()}
                   {isCard && cardPaid && order.status !== 'delivered' && !order.card?.refundOutsideAt ? (
                     <button
                       type="button"

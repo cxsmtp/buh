@@ -2,6 +2,7 @@ import { dubaiDateOf } from '@/lib/reportPeriods';
 import type { Order } from '@/types';
 import { auditedTransaction } from './audit';
 import { getDb } from './db';
+import { kvBump } from './kv';
 import { HttpError } from './http';
 import { bump } from './live';
 import { logEvent } from './log';
@@ -585,6 +586,27 @@ export async function emailInvoice(orderId: string, actor: string): Promise<{ in
   logEvent('info', 'invoice_emailed', { orderId, number: invoice.number });
   bump('orders');
   return { invoice: invoiceOfOrder(orderId)!, emailed: true };
+}
+
+/**
+ * The order was delivered: the shop makes its invoice itself (the one already made, if there is
+ * one) and emails it to the customer once, when they gave an email and the shop's email is set up.
+ * Only a delivered order, never a past order brought in from a sheet. Once per order even if two
+ * copies of the shop see the delivery (kvBump counts in one statement). Never throws: a delivery
+ * is never undone by an invoice that could not be made or sent; the owner can still send it.
+ */
+export async function invoiceOnDelivery(orderId: string): Promise<'emailed' | 'made' | 'skipped'> {
+  try {
+    const order = getOrder(orderId);
+    if (!order || order.status !== 'delivered' || order.imported || invoiceBlocker(order)) return 'skipped';
+    const { invoice } = issueOrderInvoice(orderId, 'shop');
+    if (invoice.emailedAt) return 'made';
+    if (kvBump(`invoice:auto-email:${orderId}`) > 1) return 'made';
+    return (await emailInvoice(orderId, 'shop')).emailed ? 'emailed' : 'made';
+  } catch (err) {
+    logEvent('warn', 'invoice_on_delivery_failed', { orderId, error: err instanceof Error ? err.message : String(err) });
+    return 'skipped';
+  }
 }
 
 /** The owner sent the link on WhatsApp (counted, so the hub shows it was sent). */

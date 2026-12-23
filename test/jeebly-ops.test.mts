@@ -84,7 +84,7 @@ test('only a real PDF is passed on: a JSON refusal or anything else is an error'
   assert.ok('error' in (await ops.jeeblyLabelFor(practice)), 'a practice booking has no Jeebly label');
 });
 
-test('tracking: mapped (no phones, rider, proof or signature), kept 5 minutes, refreshed on request; never moves the order', async () => {
+test('tracking: mapped (no phones, rider, proof or signature), kept 5 minutes, refreshed on request; a live parcel Jeebly delivered marks the order delivered (BUH-02.52.00)', async () => {
   const { id, awb } = await booked();
   const order = orders.getOrder(id)!;
   const first = await ops.customerTracking(order);
@@ -98,7 +98,8 @@ test('tracking: mapped (no phones, rider, proof or signature), kept 5 minutes, r
   assert.ok(!('error' in fresh));
   assert.equal(fresh.lastStatus, 'Delivered');
   assert.doesNotMatch(JSON.stringify(fresh), /9715|Rider Name|R42|pod\.example|sig\.example|phone/);
-  assert.equal(orders.getOrder(id)!.status, 'confirmed', 'shown only: the owner marks delivered');
+  // Until BUH-02.52.00 this was shown only and the owner marked it; the owner asked for the shop to follow the parcel itself.
+  assert.equal(orders.getOrder(id)!.status, 'delivered', 'the shop follows the parcel: delivered by Jeebly, delivered here');
   const unknown = { ...order, courier: { ...order.courier, awbNumber: 'JB000000' } };
   assert.ok('error' in (await ops.jeeblyTrackingFor(unknown, { fresh: true })));
   assert.equal(await ops.customerTracking({ ...order, courier: { ...order.courier, simulated: true, testKind: 'sandbox' } }), undefined, 'a test booking is not shown to customers');
