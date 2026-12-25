@@ -34,6 +34,7 @@ import { OrderEdit, orderEditable } from './OrderEdit';
 import { OrderInvoice } from './OrderInvoice';
 import { trackLinkOf } from '@/lib/whatsappConfirm';
 import { DEFAULT_PACKAGING_GRAMS, shipmentWeight } from '@/lib/shipmentWeight';
+import { uaeDate } from '@/lib/delivery';
 import { followedByShop } from '@/lib/carrierStatus';
 import { OrdersByMonth } from './OrdersByMonth';
 import { aed2, BLOCKED_MESSAGE, carrierLabel, ECO_LIVE_NOT_CONNECTED, jeeblyMode, LIVE_OFF_WARNING } from '@/lib/courierMode';
@@ -366,6 +367,8 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   // Confirmation Modal Form State
   const [chosenCourier, setChosenCourier] = useState<CourierProvider>('jeebly');
   const [pickupDate, setPickupDate] = useState<string>('');
+  // Today (UAE) when the booking dialog opened: the default pickup day, and the earliest one.
+  const [pickupFrom, setPickupFrom] = useState<string>('');
   // Kilograms as typed ('' while unknown: a size has no weight, never a silent default).
   const [weightKg, setWeightKg] = useState<string>('');
   const [pieces, setPieces] = useState<number>(1);
@@ -424,7 +427,10 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
       : courierSettings.autoAssignRules.prepaidCourier || 'echo';
 
     setChosenCourier(defaultProvider);
-    setPickupDate(order.courier.pickupDate || new Date(Date.now() + 86400000).toISOString().split('T')[0]);
+    // Today (UAE), every time: the parcel is ready now, and the courier says so if it cannot come.
+    const today = uaeDate(Date.now());
+    setPickupFrom(today);
+    setPickupDate(today);
     const w = shipmentWeight(order, courierSettings.packagingGrams ?? DEFAULT_PACKAGING_GRAMS);
     setWeightKg(w.kg !== null ? String(w.kg) : order.courier.weightKg > 0 ? String(order.courier.weightKg) : '');
     setPieces(order.courier.pieces || 1);
@@ -802,7 +808,8 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
 
                   {/* Status */}
                   <div className="text-[11px] text-ink-muted">
-                    Pickup: <strong>{order.courier.pickupDate || 'Tomorrow'}</strong>
+                    {/* Before a booking there is no pickup day yet: it is set when the courier is booked (today). */}
+                    Pickup: <strong data-testid="order-pickup">{order.courier.awbNumber && order.courier.pickupDate ? order.courier.pickupDate : 'the day you book'}</strong>
                   </div>
                 </div>
 
@@ -1246,8 +1253,13 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                   type="date"
                   value={pickupDate}
                   onChange={(e) => setPickupDate(e.target.value)}
+                  min={pickupFrom}
+                  aria-describedby="dispatch-pickup-note"
                   className="block w-full min-w-0 appearance-none px-2.5 py-1.5 rounded-xl border border-line-strong bg-surface text-xs"
                 />
+                <p id="dispatch-pickup-note" data-testid="dispatch-pickup-note" className="mt-1 text-[11px] text-ink-muted">
+                  Today, unless you choose a later day.
+                </p>
               </div>
 
               <div className="min-w-0">

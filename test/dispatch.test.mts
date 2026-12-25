@@ -14,11 +14,17 @@ let carrierCalls = 0;
 let mode: 'ok' | 'down' | 'reject' = 'ok';
 let lastKey = '';
 let lastUrl = '';
+let lastBody: Record<string, unknown> = {};
 // The shop's Jeebly calls go to the function at this symbol when one is set (src/lib/jeeblyApi.ts).
 const JEEBLY_FETCH = Symbol.for('buh.jeebly.fetch');
 (globalThis as Record<symbol, unknown>)[JEEBLY_FETCH] = (async (url: unknown, init?: RequestInit) => {
   carrierCalls++;
   lastUrl = String(url);
+  try {
+    lastBody = JSON.parse(String(init?.body ?? '{}'));
+  } catch {
+    lastBody = {};
+  }
   lastKey = String((init?.headers as Record<string, string>)?.['X-API-KEY'] ?? '');
   if (mode === 'down') throw new TypeError('fetch failed');
   // Jeebly's own replies (demo system, 2026-10-19): a string success and "AWB No".
@@ -246,4 +252,54 @@ test('review M1: a test booking never wipes an unanswered live attempt, so a sec
   assert.equal(again.status, 409);
   assert.equal(again.body.needsConfirm, true);
   assert.equal(carrierCalls, 2, 'only the sandbox test was sent since');
+});
+
+// Reported by the owner (25 Dec 2026): "by default it picks the pickup date for the next day. By
+// default it should always pick today's date when the order is being created, so that [Jeebly]
+// knows to pick up … dispatched immediately without any wait and not a day after."
+test('reported: a booking asks the courier to collect today, never "tomorrow" or the day saved when the order was placed', async () => {
+  const { uaeDate } = await import('@/lib/delivery');
+  const { jeeblyPickupDate } = await import('@/lib/jeebly');
+  const { getDb } = await import('@/lib/server/db');
+  const today = uaeDate(Date.now());
+  // The day Jeebly is told for "today": today, or Monday when today is a Sunday (Jeebly collects nothing then).
+  const collect = jeeblyPickupDate(undefined);
+  assert.ok(collect === today || (new Date(`${today}T00:00:00Z`).getUTCDay() === 0 && collect === uaeDate(Date.now(), 1)));
+  await live(true);
+
+  // 1. A new order no longer carries "tomorrow".
+  const a = newOrder();
+  assert.equal(getOrder(a)!.courier.pickupDate, today);
+  // 2. An order placed before this release still has tomorrow saved (and an older one, a past day):
+  //    booking without a day, or with that stale day, collects today.
+  const stale = (id: string, day: string) => {
+    const o = getOrder(id)!;
+    getDb().prepare('UPDATE orders SET data = ? WHERE id = ?').run(JSON.stringify({ ...o, courier: { ...o.courier, pickupDate: day } }), id);
+  };
+  stale(a, uaeDate(Date.now(), 1));
+  const first = await dispatchOrder({ orderId: a, provider: 'jeebly', rebook: false, actor: 'owner', weightKg: 1, shipUnconfirmed: true });
+  assert.equal(first.status, 200);
+  assert.equal(lastBody.pickup_date, collect, 'Jeebly is asked for today');
+  assert.equal(getOrder(a)!.courier.pickupDate, collect, 'and the order and its label say the same day');
+
+  const b = newOrder();
+  stale(b, '2026-01-02');
+  await dispatchOrder({ orderId: b, provider: 'jeebly', rebook: false, actor: 'owner', weightKg: 1, shipUnconfirmed: true, pickupDate: '2026-01-02' });
+  assert.equal(lastBody.pickup_date, collect, 'a past day is today');
+  assert.equal(getOrder(b)!.courier.pickupDate, collect);
+
+  // 3. A later day the owner chose is kept.
+  const c = newOrder();
+  const later = jeeblyPickupDate(uaeDate(Date.now(), 3));
+  await dispatchOrder({ orderId: c, provider: 'jeebly', rebook: false, actor: 'owner', weightKg: 1, shipUnconfirmed: true, pickupDate: uaeDate(Date.now(), 3) });
+  assert.equal(lastBody.pickup_date, later);
+  assert.equal(getOrder(c)!.courier.pickupDate, later);
+
+  // 4. The other courier (practice booking): today as well.
+  await live(false);
+  const d = newOrder();
+  stale(d, uaeDate(Date.now(), 1));
+  const eco = await dispatchOrder({ orderId: d, provider: 'echo', rebook: false, actor: 'owner', weightKg: 1, shipUnconfirmed: true, testBooking: true });
+  assert.equal(eco.status, 200);
+  assert.equal(getOrder(d)!.courier.pickupDate, today);
 });

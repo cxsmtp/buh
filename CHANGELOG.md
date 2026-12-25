@@ -1,5 +1,18 @@
 # Changelog
 
+## BUH-02.53.00 — 2026-12-25 12:00 UTC · [#95](https://github.com/cxsmtp/buh/pull/95)
+
+- **The courier is asked to collect today.** Reported by the owner: booking a courier offered tomorrow as the pickup day, so parcels left a day late. The booking dialog now offers today (UAE date) every time, and the server books today whenever no later day is chosen, for Jeebly and for Eco Express.
+- **No stale day from the order.** The day saved when the customer ordered ("tomorrow", often already past) is no longer used: the order shows "Pickup: the day you book" until it is booked, then the day the courier was actually given, which is also the day on the label.
+- **A later day is still yours to choose.** Pick another day in the dialog and it is kept; a past day becomes today. On a Sunday Jeebly is asked for Monday, as before, because it collects nothing on Sundays.
+- **Day, not time.** Jeebly's booking takes a pickup day and has no field for a time of day, so the shop cannot ask for "in 20 minutes": booking early in the day is what gets a same-day collection.
+- **The A5 label prints on one page on iPhone.** Reported by the owner: from an iPhone every label came out as two pages (the second one blank). The printed label filled 209 of A5's 210 mm, and iPhone adds its own print margins; it is now 124 × 186 mm, ending 20 mm before the page does, in a box nothing can spill out of. It is a little smaller on Android and computers too; both barcodes keep their full width on the label.
+- **Status.**
+  - **Benchmark:** BENCH
+  - **Tests:** TESTS
+  - **Dependency audit:** `npm audit`: 0 vulnerabilities (development tools included).
+  - **Security scan:** SCAN
+
 ## BUH-02.52.00 — 2026-12-23 22:44 UTC · [#94](https://github.com/cxsmtp/buh/pull/94)
 
 - **Parcels are followed by the shop itself.** Asked by the owner: once Jeebly has given a tracking number, nobody should mark the order by hand. The shop asks Jeebly about every parcel on the move at each 15-minute check and moves the order itself: dispatched when Jeebly has picked it up, out for delivery, delivered.

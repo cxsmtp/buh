@@ -270,7 +270,7 @@ export const ShippingLabelModal: React.FC<ShippingLabelModalProps> = ({ order, o
         )}
       </div>
 
-      {/* What the printer gets: only this, on A5 (enlarged to fill it) or on a 4 × 6 in label (src/app/globals.css). Opened from a click, so always in the browser. */}
+      {/* What the printer gets: only this, on A5 (enlarged, with room for a phone's own print margins) or on a 4 × 6 in label (src/app/globals.css). Opened from a click, so always in the browser. */}
       {createPortal(
           <div id="shipping-label-print" data-paper={paper} aria-hidden="true">
             <style>{paper === '4x6' ? '@media print { @page { size: 4in 6in; margin: 0; } }' : paper === 'a4' ? '@media print { @page { size: A4 landscape; margin: 0; } }' : '@media print { @page { size: A5 portrait; margin: 0; } }'}</style>
