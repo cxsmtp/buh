@@ -400,7 +400,7 @@ test('forgot password: the emailed link opens the hub through its single-reset p
   await page.goto(`${link[1]}#reset=${link[2]}`, { waitUntil: 'domcontentloaded' });
   await page.locator('#admin-reset-password').waitFor();
   assert.ok(!page.url().includes('reset='), 'the token leaves the address bar');
-  password = 'Reset-By-Email-Pass-2';
+  password = ownerPassword();
   await page.locator('#admin-reset-password').fill(password);
   await page.locator('#admin-reset-confirm').fill(password);
   await page.getByRole('button', { name: 'Set New Password' }).click();
@@ -424,7 +424,7 @@ test('an existing shop updated to private links: the shop keeps working, the lin
   const mailEnv = { SMTP_HOST: '127.0.0.1', SMTP_PORT: port, SMTP_SECURE: 'false', SMTP_REQUIRE_TLS: 'false', SMTP_FROM: 'shop@test', BACKUP_EMAIL: 'owner@test' };
   let shop = await startServer(mailEnv);
   const dataDir = shop.dataDir;
-  const session = await signInOwner(shop, 'Updated-Shop-Pass-1');
+  const session = await signInOwner(shop, ownerPassword());
   shop.stop();
   await new Promise((r) => setTimeout(r, 500));
   // The database as the version before private links left it.
