@@ -72,7 +72,11 @@ test('regression: the label shows nothing invented', () => {
   assert.match(css, /#printable-shipping-label \{\s*width: 4in;\s*height: 6in;/);
   // On A5 (the default paper), the label is enlarged to fill the page and centred across it.
   // A5 (home) fills its page; A4 (away) puts the same A5-size label on the left half of a landscape sheet.
-  assert.match(css, /#shipping-label-print\[data-paper='a5'\] #printable-shipping-label,\s*#shipping-label-print\[data-paper='a4'\] #printable-shipping-label \{\s*transform: scale\(1\.37\);/);
+  // Reported from an iPhone (25 Dec 2026): at × 1.37 the label filled 209 of A5's 210 mm and ran onto a
+  // second page. × 1.22 with 4 mm above ends at 190 mm, in a box of exactly that size.
+  assert.match(css, /#shipping-label-print\[data-paper='a5'\] #printable-shipping-label,\s*#shipping-label-print\[data-paper='a4'\] #printable-shipping-label \{\s*transform: scale\(1\.22\);/);
+  assert.match(css, /#shipping-label-print\[data-paper='a5'\],\s*#shipping-label-print\[data-paper='a4'\] \{\s*width: calc\(4in \* 1\.22\);\s*height: calc\(6in \* 1\.22\);\s*margin: 4mm auto 0;/);
+  assert.ok(!css.includes('scale(1.37)'));
   assert.match(src, /@page \{ size: A5 portrait; margin: 0; \}/);
   assert.match(src, /paper === '4x6' \? '@media print \{ @page \{ size: 4in 6in; margin: 0; \} \}'/);
 });

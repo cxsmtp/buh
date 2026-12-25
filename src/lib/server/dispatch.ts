@@ -1,5 +1,6 @@
 import { noteJeeblyReply } from './courierCharges';
-import { createJeeblyShipment, jeeblyModeOf } from '@/lib/jeebly';
+import { createJeeblyShipment, jeeblyModeOf, jeeblyPickupDate } from '@/lib/jeebly';
+import { uaeDate } from '@/lib/delivery';
 import { createEchoShipment } from '@/lib/echo';
 import { BLOCKED_MESSAGE, carrierLabel, ECO_LIVE_NOT_CONNECTED } from '@/lib/courierMode';
 import type { Order } from '@/types';
@@ -111,7 +112,10 @@ export async function dispatchOrder(input: {
     adminNotes: input.adminNotes ?? current.adminNotes,
     courier: {
       ...current.courier,
-      pickupDate: input.pickupDate ?? current.courier.pickupDate,
+      // Collected today unless the owner chose a later day: the day saved with the order when it
+      // was placed is never used (it was "tomorrow", and stale by the time of booking). For Jeebly
+      // it is the day Jeebly is told (a Sunday moves to Monday), so the label and the booking agree.
+      pickupDate: provider === 'jeebly' ? jeeblyPickupDate(input.pickupDate) : input.pickupDate && input.pickupDate >= uaeDate(Date.now()) ? input.pickupDate : uaeDate(Date.now()),
       weightKg: input.weightKg ?? current.courier.weightKg,
       pieces: input.pieces ?? current.courier.pieces,
     },

@@ -944,8 +944,8 @@ export function placeOrder(input: unknown, context: PlaceOrderContext = {}): Pla
           awbNumber: '',
           trackingUrl: '',
           status: 'Order placed – awaiting confirmation',
-          // Same day: collected today (UAE date); otherwise tomorrow.
-          pickupDate: uaeDate(Date.now(), deliveryOption === 'same_day' ? 0 : 1),
+          // A placeholder until the courier is booked: booking sets the real day (today, see dispatch.ts).
+          pickupDate: uaeDate(Date.now()),
           // From the sizes' weights and the packaging allowance; 0 (unknown, entered when booking) when a size has none.
           weightKg: Math.min(500, shipmentWeight({ items }, courierSettings.packagingGrams ?? DEFAULT_PACKAGING_GRAMS).kg ?? 0),
           pieces: photo ? photo.pieces : items.reduce((s, i) => s + i.quantity, 0),
@@ -1639,7 +1639,7 @@ export function recreateOrder(id: string, actor: string): { order: Order; create
         awbNumber: '',
         trackingUrl: '',
         status: 'Order recreated – ready to book',
-        pickupDate: uaeDate(Date.now(), 1),
+        pickupDate: uaeDate(Date.now()),
         weightKg: source.courier.weightKg,
         pieces: source.courier.pieces,
         labelGenerated: false,

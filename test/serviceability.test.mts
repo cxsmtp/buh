@@ -129,7 +129,7 @@ test('regression: a paid same-day order is booked for today as Express, never wi
   const { uaeDate } = await import('@/lib/delivery');
   assert.equal(o.courier.serviceType, 'Express');
   assert.equal(o.courier.pickupDate, uaeDate(Date.now()), 'collected today (UAE date)');
-  assert.equal(place().courier.pickupDate, uaeDate(Date.now(), 1), 'standard: tomorrow');
+  assert.equal(place().courier.pickupDate, uaeDate(Date.now()), 'standard: today too (the real day is set when the courier is booked)');
   const { dispatchOrder } = await import('@/lib/server/dispatch');
   await assert.rejects(dispatchOrder({ orderId: o.id, provider: 'echo', rebook: false, actor: 'test' }), (e: { status?: number }) => e.status === 400);
   await settings.updateSettings('delivery', { sameDayEnabled: false });

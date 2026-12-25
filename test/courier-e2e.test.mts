@@ -385,6 +385,9 @@ for (const width of [375, 1280]) {
       await openAdminSection(page, /^Orders/);
       await card(b.id, 'Book courier').getByRole('button', { name: 'Book courier' }).click();
       await dispatch.getByTestId('booking-mode').getByText('Jeebly: Live mode').waitFor();
+      // Reported (25 Dec 2026): the pickup day offered was tomorrow. It is today (UAE), every time.
+      assert.equal(await dispatch.getByLabel('Pickup Date').inputValue(), new Date(Date.now() + 4 * 3600_000).toISOString().slice(0, 10));
+      await dispatch.getByTestId('dispatch-pickup-note').getByText('Today, unless you choose a later day.').waitFor();
       await dispatch.getByRole('button', { name: /Book with Jeebly \(real shipment\)/ }).waitFor();
       await dispatch.getByTestId('booking-mode').scrollIntoViewIfNeeded();
       await shot(page, `dispatch-live-mode-${width}`);
@@ -403,6 +406,24 @@ for (const width of [375, 1280]) {
         return boxes;
       };
       assert.deepEqual(await pages(), [[420, 595]], 'one A5 page (148 × 210 mm)');
+      // Reported from an iPhone (25 Dec 2026): "all the A5 labels … are going to the second page".
+      // iPhone's print adds its own margins and ignores "margin: 0". This browser (Chromium) does not
+      // spill a scaled label onto a second page as iPhone's does, so the page count alone proves
+      // little: what is checked is the label's printed size, which must end 20 mm before A5 does.
+      await page.emulateMedia({ media: 'print' });
+      for (const margin of ['8mm', '10mm']) {
+        const withMargins = (await page.pdf({ format: 'A5', preferCSSPageSize: false, printBackground: true, margin: { top: margin, bottom: margin, left: '6mm', right: '6mm' } })).toString('latin1');
+        assert.equal([...withMargins.matchAll(/\/MediaBox\s*\[/g)].length, 1, `one page with ${margin} margins`);
+      }
+      // The whole label is inside the page: its box is 124 × 186 mm, 4 mm from the top.
+      const box = await page.evaluate(() => {
+        const r = document.getElementById('printable-shipping-label')!.getBoundingClientRect();
+        const w = document.getElementById('shipping-label-print')!.getBoundingClientRect();
+        return [r.width, r.height, r.bottom, w.bottom].map((px) => Math.round((px * 25.4) / 96));
+      });
+      await shot(page, `label-print-a5-${width}`);
+      await page.emulateMedia({ media: 'screen' });
+      assert.deepEqual(box, [124, 186, 190, 190], 'width, height, where the label ends, where its box ends (mm)');
       assert.equal(await realLabel.getByText(/TEST BOOKING/).count(), 0);
       assert.deepEqual(await overflow(page), [], 'real label: no sideways scroll');
       await shot(page, `label-real-booking-${width}`);
