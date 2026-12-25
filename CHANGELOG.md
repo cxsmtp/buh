@@ -1,6 +1,6 @@
 # Changelog
 
-## BUH-02.53.00 — 2026-12-25 12:00 UTC · [#95](https://github.com/cxsmtp/buh/pull/95)
+## BUH-02.53.00 — 2026-12-25 15:24 UTC · [#95](https://github.com/cxsmtp/buh/pull/95)
 
 - **The courier is asked to collect today.** Reported by the owner: booking a courier offered tomorrow as the pickup day, so parcels left a day late. The booking dialog now offers today (UAE date) every time, and the server books today whenever no later day is chosen, for Jeebly and for Eco Express.
 - **No stale day from the order.** The day saved when the customer ordered ("tomorrow", often already past) is no longer used: the order shows "Pickup: the day you book" until it is booked, then the day the courier was actually given, which is also the day on the label.
@@ -8,10 +8,10 @@
 - **Day, not time.** Jeebly's booking takes a pickup day and has no field for a time of day, so the shop cannot ask for "in 20 minutes": booking early in the day is what gets a same-day collection.
 - **The A5 label prints on one page on iPhone.** Reported by the owner: from an iPhone every label came out as two pages (the second one blank). The printed label filled 209 of A5's 210 mm, and iPhone adds its own print margins; it is now 124 × 186 mm, ending 20 mm before the page does, in a box nothing can spill out of. It is a little smaller on Android and computers too; both barcodes keep their full width on the label.
 - **Status.**
-  - **Benchmark:** BENCH
-  - **Tests:** TESTS
+  - **Benchmark:** no failed requests in any of 5 rounds (main and this branch alternating, nothing else running). p95 per round, branch vs main: home page 86–113 ms vs 91–108, courier 57–89 ms vs 53–76, catalogue 109–151 ms vs 96–143, gift page 59–71 ms vs 59–190. Requests per second: 845–1,305 vs 904–1,366, 727–1,044 vs 786–1,059, 769–1,028 vs 826–1,141, 838–1,019 vs 753–1,165. Both builds got faster together from round to round, and the few milliseconds between them are within that spread; none of the four pages runs the changed code (booking a courier, and the print styles).
+  - **Tests:** 1,528 of 1,528 (171 files) here, every file on its first run. New: a booking collects today (fails on the last release: it booked the 26th on the 25th); the booking dialog's day and the printed label's size in a browser at 375 and 1280 px. iPhone's own print engine cannot be run here (Chrome's only), so the label is checked by its printed size and still needs one print from an iPhone.
   - **Dependency audit:** `npm audit`: 0 vulnerabilities (development tools included).
-  - **Security scan:** SCAN
+  - **Security scan:** Checkmarx One through its API: 32 findings were open in code, all false positives, each read and marked not exploitable with its reason: 28 that main's scan raised after the last release (23 in test files with made-up passwords, 4 in the restore script, which prints a password's date or fingerprint and never the password, 1 the blank defaults of the payment form) and 4 new ones in a test file changed here. Two made-up passwords written out in one test, which a second Checkmarx project reported on every pull request, are now made when the test runs. Left: 105 base-image findings and 4 repository-settings findings.
 
 ## BUH-02.52.00 — 2026-12-23 22:44 UTC · [#94](https://github.com/cxsmtp/buh/pull/94)
 
